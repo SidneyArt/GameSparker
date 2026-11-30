@@ -13,7 +13,9 @@ import { Icon } from './workspace-chrome.tsx';
 const playbackRates = [4, 6, 8, 10, 12, 16, 24, 30];
 type Sequence = { files: BoardOutput[]; urls: string[] };
 
-export function VideoFrameTool({ source, save, saving }: { source: VideoToolSource; save?: SaveVideoOutput; saving: boolean }) {
+export function VideoFrameTool({ source, save, saving, desktopPresentation }: {
+  source: VideoToolSource; save?: SaveVideoOutput; saving: boolean; desktopPresentation?: boolean;
+}) {
   const { video, duration, sourceError } = useVideoToolSource();
   const timeline = useRef<HTMLDivElement>(null);
   const drag = useRef<{ index: number; x: number; from: number; secondsPerPixel: number; time: number }>(undefined);
@@ -195,8 +197,8 @@ export function VideoFrameTool({ source, save, saving }: { source: VideoToolSour
         : saved ? uiText('已保存 {0} 张序列帧', times.length) : uiText('{0}/{1} 个取帧点', times.length, boardFrameLimit)}</span>
       {processed !== undefined && !saving && <button type="button" onClick={() => work.current?.abort()}>{uiText('取消处理')}</button>}
       <button type="button" disabled={!times.length || busy || !!sourceError || Boolean(sequence)} onClick={() => void process(false)}>{uiText('预览结果')}</button>
-      {save && <button type="button" className="primary" disabled={!times.length || busy || !!sourceError || saved}
-        onClick={() => void process(true)}>{uiText('保存序列帧')}</button>}
+      {(save || desktopPresentation) && <button type="button" className="primary" disabled={!save || !times.length || busy || !!sourceError || saved}
+        title={!save ? uiText('当前工程处于只读状态。') : undefined} onClick={save ? () => void process(true) : undefined}>{uiText('保存序列帧')}</button>}
     </footer>
   </>;
 }

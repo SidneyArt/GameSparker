@@ -13,7 +13,7 @@ const vite = await createServer({
 let browser;
 try {
   await vite.listen();
-  browser = await chromium.launch({ channel: 'chrome' });
+  browser = await chromium.launch({ channel: 'chrome', args: ['--mute-audio'] });
   for (const layout of ['grid', 'list']) {
     const page = await browser.newPage({ viewport: { width: 1260, height: 830 }, reducedMotion: 'reduce' });
     const errors = [];
@@ -136,7 +136,7 @@ try {
     assert.deepEqual(errors, []);
     if (layout === 'grid') {
       const verdict = await page.evaluate(async () => {
-        const { readGitStatus, readRepositoryStatus } = await import('/web/repository-status.ts');
+        const { readGitStatus, readRepositoryStatus, readSvnRevisionFiles } = await import('/web/repository-status.ts');
         const source = `<status><target path=".">
           <entry path="Assets/Edit &amp; Review.md"><wc-status item="modified" props="none"/></entry>
           <entry path="Assets/Properties.md"><wc-status item="normal" props="modified"/></entry>
@@ -187,6 +187,9 @@ try {
           flags: paths.map(path => status.marks.get(path) ?? null),
           changed: status.rows.map(row => [row.path, row.flag]),
           legacyClean: legacy.marks.has('Assets/Clean.md'),
+          svnFiles: readSvnRevisionFiles('<log><logentry><paths><path action="M">/trunk#season/图集@2x.md</path>'
+            + '<path action="D">/trunk#season/Old &amp; unused.md</path><path action="A">/trunk#season-other/Elsewhere.md</path></paths></logentry></log>',
+          '^/trunk%23season'),
           git: flags(firstGit),
           nextGit: flags(nextGit),
           nextBranch: nextGit.branch,
@@ -201,6 +204,10 @@ try {
         ['New Folder/Sub/New.md','?'], ['Removed Folder','!'],
       ]);
       assert.equal(verdict.legacyClean, false);
+      assert.deepEqual(verdict.svnFiles, [
+        { path: '图集@2x.md', repoPath: 'trunk#season/图集@2x.md', flag: 'M' },
+        { path: 'Old & unused.md', repoPath: 'trunk#season/Old & unused.md', flag: 'D' },
+      ]);
       assert.deepEqual(verdict.git, ['=', '?', '=', 'I', null]);
       assert.deepEqual(verdict.legacyGit, verdict.git);
       assert.deepEqual(verdict.nextGit, [null, 'M', '=', 'I', null]);

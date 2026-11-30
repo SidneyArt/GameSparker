@@ -12,16 +12,17 @@ import './plugin-management.css';
 
 const categories = ['全部', ...new Set(builtinPlugins.map(plugin => plugin.category))];
 
-export function PluginManagement({ project: currentProject, host, onHostChanged, updateProject, onSaving }: {
+export function PluginManagement({ project: currentProject, host, hosted = false, onHostChanged, updateProject, onSaving }: {
   project?: Project;
   host: ProjectHostEntry;
+  hosted?: boolean;
   onHostChanged(): void;
   updateProject(project: Project): void;
   onSaving(value: boolean): void;
 }) {
   const projectHostKey = currentProject && (projectRunsOnDesktop(currentProject) ? 'local' : projectHostId(currentProject.location?.host));
   const project = projectHostKey && findProjectHost([host], projectHostKey) ? currentProject : undefined;
-  const blender = useBlenderHostSettings(host.id, onHostChanged, onSaving);
+  const blender = useBlenderHostSettings(host.id, onHostChanged, onSaving, hosted);
   const blenderStatusId = useId();
   const [view, setView] = useState<'discover' | 'installed'>('discover');
   const [category, setCategory] = useState('全部');
@@ -68,6 +69,7 @@ export function PluginManagement({ project: currentProject, host, onHostChanged,
     </header>
     <section aria-label={uiText('主机配置')}>
       <h4 className="settings-section-title">{uiText('主机配置')}</h4>
+      {hosted && host.host?.kind === 'ssh' && <p className="muted">{uiText('Blender 在网页工作区运行，模型文件保存到 SSH 工程目录。')}</p>}
       <BlenderSettings host={blender} />
     </section>
     {project && <section aria-label={uiText('当前工程')}>
@@ -110,7 +112,7 @@ export function PluginManagement({ project: currentProject, host, onHostChanged,
             <h3>{plugin.name}</h3>
             <button type="button" role="switch" className="host-provider-switch" aria-label={uiText('允许 Agent 在此主机上使用 Blender')}
               aria-describedby={blenderStatusId} aria-checked={Boolean(blender.settings?.enabled)}
-              disabled={Boolean(blender.action) || !blender.settings}
+              disabled={Boolean(blender.action) || !blender.settings || hosted && !blender.settings.version}
               onClick={() => {
                 if (blender.settings) void blender.save(!blender.settings.enabled, blender.settings.executable);
               }}><span /></button>
@@ -131,9 +133,9 @@ export function PluginManagement({ project: currentProject, host, onHostChanged,
               {blender.settings ? <> {uiText('请在设置中检查 Blender 配置。')}</>
                 : <button type="button" onClick={blender.retry}>{uiText('重试')}</button>}</>
               : blender.action ? uiText('正在保存…')
-              : blender.unavailable ? uiText('请在 Game Sparker Windows 客户端中配置本机 Blender。')
+              : blender.unavailable ? uiText(hosted ? '托管工作区未配置 Blender 执行环境。' : '请在 Game Sparker Windows 客户端中配置本机 Blender。')
               : !blender.settings ? uiText('正在读取 Blender 配置…')
-              : blender.settings.enabled && !blender.settings.available ? uiText(blender.settings.detail)
+              : (hosted || blender.settings.enabled) && !blender.settings.available ? uiText(blender.settings.detail)
               : null}
           </div>
         </article>)}

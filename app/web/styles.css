@@ -159,7 +159,7 @@ code { font-family: Consolas, 'IBM Plex Mono', monospace; font-size: calc(var(--
   border-radius: 11px; border: 1px solid var(--line); background: var(--panel); color: var(--text); padding: 12px;
   app-region: no-drag;
 }
-:root[data-desktop] .modal {
+:root:is([data-desktop], [data-studio]) .modal {
   --modal-caption-end: max(var(--topbar-height, 46px), calc(env(titlebar-area-y, 0px) + env(titlebar-area-height, 0px)));
 }
 dialog::backdrop { background: #0a0b10b9; }

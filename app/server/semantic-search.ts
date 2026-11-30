@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import sharp from 'sharp';
@@ -99,9 +100,9 @@ export interface EmbeddingRuntime {
   translate?: (text: string) => Promise<string>;
 }
 
-export function localEmbeddings(model: SemanticModel, translator?: ModelConfig | null): EmbeddingRuntime {
+export function localEmbeddings(model: SemanticModel, translator?: ModelConfig | null, scope?: string): EmbeddingRuntime {
   const audioUrl = model.audioUrl;
-  return { identity: [model.url, model.model, audioUrl],
+  return { identity: scope ? [model.url, model.model, audioUrl, scope] : [model.url, model.model, audioUrl],
     embed: inputs => embeds(model, inputs), audio: audioUrl ? input => audioEmbedding(audioUrl, input) : undefined,
     translate: text => audioQueryText(text, translator) };
 }
@@ -216,7 +217,7 @@ export class SemanticSearch {
       if (query.retryFailed) this.failures.delete(key);
       if ((this.failures.get(key) ?? 0) > Date.now()) { result.failed++; continue; }
       result.pending++;
-      this.enqueue(key, { work: () => this.index(model, item, metadata, fingerprint), scopeSize: candidates.length });
+      this.enqueue(key, { work: AsyncLocalStorage.bind(() => this.index(model, item, metadata, fingerprint)), scopeSize: candidates.length });
     }
     this.start();
     result.hits.sort((first, second) => second.score - first.score);

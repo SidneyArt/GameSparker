@@ -49,6 +49,7 @@ interface WhiteboardEditorProps {
   undo?(): void;
   redo?(): void;
   readOnly: boolean;
+  desktopPresentation?: boolean;
   onAddFiles(point: Insertion): void;
   onDropFiles(transfer: DataTransfer, point: Point): void;
   renderFile(node: WhiteboardFileNode, readOnly: boolean, selected: boolean): ReactNode;
@@ -116,11 +117,13 @@ function Tool({ title, icon, onClick, active, disabled }: {
   </button>;
 }
 
-export function WhiteboardEditor({ board, onChange, undo, redo, readOnly: restricted, onAddFiles, onDropFiles, renderFile,
+export function WhiteboardEditor({ board, onChange, undo, redo, readOnly: restrictedEditing, desktopPresentation = false, onAddFiles, onDropFiles, renderFile,
   renderGeneration, renderSelection, renderCreation, onSelectionChange, openFile, onTemplates, generationActions, onCreateGeneration, focus }: WhiteboardEditorProps) {
   const [locked, setLocked] = useState(false);
   const [groupView, setGroupView] = useState(() => new Map<string, boolean>());
+  const restricted = restrictedEditing || desktopPresentation;
   const readOnly = restricted || locked;
+  const showContextMenu = !restricted || desktopPresentation;
   const [snapGrid, setSnapGrid] = useState(false);
   const [snapObjects, setSnapObjects] = useState(false);
   const [multiple, setMultiple] = useState<string[]>([]);
@@ -646,7 +649,7 @@ export function WhiteboardEditor({ board, onChange, undo, redo, readOnly: restri
     onContextMenu={event => {
       if ((event.target as Element).closest(editableElement)) return;
       event.preventDefault();
-      if (!restricted && event.nativeEvent.detail === 0 && event.clientX === 0 && event.clientY === 0) {
+      if (showContextMenu && event.nativeEvent.detail === 0 && event.clientX === 0 && event.clientY === 0) {
         const rect = surface.current!.getBoundingClientRect(); openMenu(rect.left + size.width / 2, rect.top + size.height / 2, null);
       }
     }}
@@ -774,28 +777,30 @@ export function WhiteboardEditor({ board, onChange, undo, redo, readOnly: restri
         <Tool title={uiText("缩小")} icon="minus" onClick={() => setCamera(view => zoomAround(view, view.zoom / 1.25, center()))} />
         <Tool title={uiText("适应画布")} icon="fullscreen" onClick={() => setCamera(fitCamera(renderedNodes, size.width, size.height))} />
       </div>
-      {!readOnly && <div className="wb-tools wb-history" data-wb-ui role="toolbar" aria-label={uiText("白板编辑历史")}>
-        <Tool title={uiText("撤销")} icon="undo" disabled={!undo} onClick={() => stepHistory(undo)} />
-        <Tool title={uiText("重做")} icon="redo" disabled={!redo} onClick={() => stepHistory(redo)} />
+      {(!readOnly || desktopPresentation) && <div className="wb-tools wb-history" data-wb-ui role="toolbar" aria-label={uiText("白板编辑历史")}>
+        <Tool title={uiText("撤销")} icon="undo" disabled={readOnly || !undo} onClick={() => stepHistory(undo)} />
+        <Tool title={uiText("重做")} icon="redo" disabled={readOnly || !redo} onClick={() => stepHistory(redo)} />
       </div>}
     </div>
     <div className="wb-tools wb-main-tools" data-wb-ui role="toolbar" aria-label={uiText("白板工具")}>
       <Tool title={uiText("选择")} icon="pointer" active={tool === 'select'} onClick={() => setTool('select')} />
       <Tool title={uiText("平移画布（空格）")} icon="hand" active={tool === 'pan'} onClick={() => { choose(null); setTool('pan'); }} />
-      {!readOnly && <>
+      {(!readOnly || desktopPresentation) && <>
         <i aria-hidden="true" />
-        {renderCreation?.(world(center()))}
+        <fieldset className="wb-creation-tools" disabled={readOnly}>{renderCreation?.(world(center()))}</fieldset>
         {onTemplates && <Tool title={uiText('素材模板')} icon="layers" onClick={() => { setTool('select'); onTemplates(world(center())); }} />}
-        <i aria-hidden="true" />
-        {whiteboardShapes.map(shape => <Tool key={shape} {...drawingTools[shape]} active={tool === shape}
-          onClick={() => { choose(null); setTool(tool === shape ? 'select' : shape); }} />)}
-        <Tool title={uiText("橡皮擦")} icon="eraser" active={tool === 'eraser'}
-          onClick={() => { choose(null); setTool(tool === 'eraser' ? 'select' : 'eraser'); }} />
-        <DrawingStrokeControls title={uiText("新绘制样式")} {...drawingStyle}
-          onChange={style => setDrawingStyle(current => ({ ...current, ...style }))} />
-        <i aria-hidden="true" />
-        <Tool title={uiText("添加文字节点")} icon="document" onClick={addToolbarText} />
-        <Tool title={uiText("添加文件")} icon="folder" onClick={() => { setTool('select'); onAddFiles(world(center())); }} />
+        <fieldset className="wb-creation-tools" disabled={readOnly}>
+          <i aria-hidden="true" />
+          {whiteboardShapes.map(shape => <Tool key={shape} {...drawingTools[shape]} active={tool === shape}
+            onClick={() => { choose(null); setTool(tool === shape ? 'select' : shape); }} />)}
+          <Tool title={uiText("橡皮擦")} icon="eraser" active={tool === 'eraser'}
+            onClick={() => { choose(null); setTool(tool === 'eraser' ? 'select' : 'eraser'); }} />
+          <DrawingStrokeControls title={uiText("新绘制样式")} {...drawingStyle}
+            onChange={style => setDrawingStyle(current => ({ ...current, ...style }))} />
+          <i aria-hidden="true" />
+          <Tool title={uiText("添加文字节点")} icon="document" onClick={addToolbarText} />
+          <Tool title={uiText("添加文件")} icon="folder" onClick={() => { setTool('select'); onAddFiles(world(center())); }} />
+        </fieldset>
       </>}
     </div>
     {selectedPos && !readOnly && !editing && !menu && !busy && !wire && !panMode && !drawingMode && !eraserMode && <BoardSelectionBar
@@ -845,28 +850,33 @@ export function WhiteboardEditor({ board, onChange, undo, redo, readOnly: restri
     }} /><button type="button" onClick={() => setPastePoint(null)}><Icon name="close" />{uiText("取消")}</button></div>}
     {bounds && multiple.length > 1 && !box && <div className="wb-marquee wb-selection-bounds" style={{ left: bounds.left * camera.zoom + camera.x, top: bounds.top * camera.zoom + camera.y, width: (bounds.right - bounds.left) * camera.zoom, height: (bounds.bottom - bounds.top) * camera.zoom }} />}
     {box && <div className="wb-marquee" style={box} />}
-    {menu && !restricted && <div ref={menuElement} className="wb-menu" data-wb-menu data-wb-ui role="menu" aria-label={uiText("白板菜单")}
+    {menu && showContextMenu && <div ref={menuElement} className="wb-menu" data-wb-menu data-wb-ui role="menu" aria-label={uiText("白板菜单")}
       style={{ left: menu.local.x, top: menu.local.y }}>
-      {locked ? null : selection || multiple.length ? <>{canEdit && <button type="button" role="menuitem" onClick={() => { setMenu(null); beginEdit(); }}><Icon name="edit" />{editLabel}</button>}
-        <button type="button" role="menuitem" onClick={removeSelection}><Icon name="trash" />{selectedEdge ? uiText("删除连线") : uiText("删除节点")}</button></>
-        : <><button type="button" role="menuitem" onClick={() => { setTool('select'); addText(menu.world); }}><Icon name="document" />{uiText("添加文字节点")}</button>
-          <button type="button" role="menuitem" onClick={() => { setMenu(null); setTool('select'); onAddFiles(menu.world); }}><Icon name="folder" />{uiText("添加媒体或其他文件")}</button>
-          <button role="menuitem" onClick={() => { onAddFiles({ ...menu.world, notes: true }); setMenu(null); }}><Icon name="bookOpen" />{uiText("添加笔记")}</button>
-          {onCreateGeneration && generationActions?.map(({ tool, name, icon }) => <button key={tool} type="button" role="menuitem"
-            onClick={() => { onCreateGeneration(tool, menu.world); setMenu(null); }}><Icon name={icon} />{uiText(name)}</button>)}
-          {onTemplates && !menu.world.from && <button role="menuitem" onClick={() => { onTemplates(menu.world); setMenu(null); }}><Icon name="layers" />{uiText('素材模板')}</button>}
-          <button role="menuitem" onClick={() => createExtra('link', menu.world)}><Icon name="globe" />{uiText("添加网页")}</button>
-          <button role="menuitem" onClick={() => createExtra('group', menu.world)}><Icon name="grid" />{uiText("创建分组")}</button></>}
-      {!locked && !menu.world.from && <><hr /><button role="menuitem" disabled={!undo} onClick={() => stepHistory(undo)}><Icon name="undo" />{uiText("撤销")}</button>
-        <button role="menuitem" onClick={() => { setPastePoint(menu.world); setMenu(null); }}><Icon name="document" />{uiText("粘贴")}</button>
-        <hr /><button type="button" role="menuitemcheckbox" aria-checked={snapGrid} onClick={() => { setSnapGrid(!snapGrid); setMenu(null); }}>
+      {locked ? null : selection || multiple.length ? <>{canEdit && <button type="button" role="menuitem" disabled={readOnly}
+        onClick={() => { setMenu(null); beginEdit(); }}><Icon name="edit" />{editLabel}</button>}
+        <button type="button" role="menuitem" disabled={readOnly} onClick={removeSelection}><Icon name="trash" />{selectedEdge ? uiText("删除连线") : uiText("删除节点")}</button></>
+        : <><button type="button" role="menuitem" disabled={readOnly} onClick={() => { setTool('select'); addText(menu.world); }}><Icon name="document" />{uiText("添加文字节点")}</button>
+          <button type="button" role="menuitem" disabled={readOnly} onClick={readOnly ? undefined : () => { setMenu(null); setTool('select'); onAddFiles(menu.world); }}><Icon name="folder" />{uiText("添加媒体或其他文件")}</button>
+          <button role="menuitem" disabled={readOnly} onClick={readOnly ? undefined : () => { onAddFiles({ ...menu.world, notes: true }); setMenu(null); }}><Icon name="bookOpen" />{uiText("添加笔记")}</button>
+          {(onCreateGeneration || desktopPresentation) && generationActions?.map(({ tool, name, icon }) => <button key={tool}
+            type="button" role="menuitem" disabled={readOnly || !onCreateGeneration}
+            onClick={() => { onCreateGeneration?.(tool, menu.world); setMenu(null); }}><Icon name={icon} />{uiText(name)}</button>)}
+          {onTemplates && !menu.world.from && <button type="button" role="menuitem" onClick={() => {
+            focusCanvas(); onTemplates(menu.world); setMenu(null);
+          }}><Icon name="layers" />{uiText('素材模板')}</button>}
+          <button role="menuitem" disabled={readOnly} onClick={readOnly ? undefined : () => createExtra('link', menu.world)}><Icon name="globe" />{uiText("添加网页")}</button>
+          <button role="menuitem" disabled={readOnly} onClick={readOnly ? undefined : () => createExtra('group', menu.world)}><Icon name="grid" />{uiText("创建分组")}</button></>}
+      {!locked && !menu.world.from && <><hr /><button role="menuitem" disabled={readOnly || !undo} onClick={() => stepHistory(undo)}><Icon name="undo" />{uiText("撤销")}</button>
+        <button role="menuitem" disabled={readOnly} onClick={readOnly ? undefined : () => { setPastePoint(menu.world); setMenu(null); }}><Icon name="document" />{uiText("粘贴")}</button>
+        <hr /><button type="button" role="menuitemcheckbox" aria-checked={snapGrid} disabled={readOnly} onClick={() => { setSnapGrid(!snapGrid); setMenu(null); }}>
           <Icon name="grid" />{uiText("对齐网格")}{snapGrid && <Icon className="wb-menu-check" name="check" />}
         </button>
-        <button type="button" role="menuitemcheckbox" aria-checked={snapObjects} onClick={() => { setSnapObjects(!snapObjects); setMenu(null); }}>
+        <button type="button" role="menuitemcheckbox" aria-checked={snapObjects} disabled={readOnly} onClick={() => { setSnapObjects(!snapObjects); setMenu(null); }}>
           <Icon name="magnet" />{uiText("对齐物体")}{snapObjects && <Icon className="wb-menu-check" name="check" />}
         </button></>}
-      {!menu.world.from && <button type="button" role="menuitemcheckbox" aria-checked={locked} onClick={() => { choose(null); setLocked(!locked); }}>
-        <Icon name="lock" />{uiText("只读")}{locked && <Icon className="wb-menu-check" name="check" />}
+      {!menu.world.from && <button type="button" role="menuitemcheckbox" aria-checked={readOnly} disabled={restricted}
+        onClick={restricted ? undefined : () => { choose(null); setLocked(!locked); }}>
+        <Icon name="lock" />{uiText("只读")}{readOnly && <Icon className="wb-menu-check" name="check" />}
       </button>}
     </div>}
   </div>;

@@ -94,12 +94,15 @@ export function SearchEdgePulse({ className, searching }: { className: string; s
   </span>;
 }
 
-export function SearchControls({ value, onValue, onClear, semantic, onToggle, accuracy, onAccuracy, image, onImage, inputRef }: {
-  value: string; onValue(value: string): void; onClear(): void; semantic: boolean; onToggle(): void;
+export function SearchControls({ value, onValue, onClear, semantic: semanticSelected, onToggle, desktopPresentation, accuracy, onAccuracy, image, onImage, inputRef }: {
+  value: string; onValue(value: string): void; onClear(): void; semantic: boolean; onToggle?(): void;
+  desktopPresentation?: boolean;
   accuracy: number; onAccuracy(value: number): void;
   image?: SearchImage; onImage(value?: SearchImage): void;
   inputRef: Ref<HTMLInputElement>;
 }) {
+  const canToggle = Boolean(onToggle);
+  const semantic = semanticSelected && (!desktopPresentation || canToggle);
   const request = useRef(0);
   const dragDepth = useRef(0);
   const composing = useRef(false);
@@ -116,7 +119,7 @@ export function SearchControls({ value, onValue, onClear, semantic, onToggle, ac
 
   useEffect(() => {
     const glow = toggleGlow.current;
-    if (semantic || !glow) return;
+    if (semantic || !canToggle || !glow) return;
 
     const hideGlow = () => glow.removeAttribute('data-near');
     const moveGlow = ({ clientX, clientY, pointerType }: PointerEvent) => {
@@ -143,7 +146,7 @@ export function SearchControls({ value, onValue, onClear, semantic, onToggle, ac
       root.removeEventListener('pointerleave', hideGlow);
       window.removeEventListener('blur', hideGlow);
     };
-  }, [semantic]);
+  }, [semantic, canToggle]);
 
   function select(file?: File) {
     if (!file) return;
@@ -183,11 +186,12 @@ export function SearchControls({ value, onValue, onClear, semantic, onToggle, ac
       setDragging(false);
       select(event.dataTransfer.files[0]);
     }}>
-      <button type="button" className="semantic-toggle" title={semantic ? uiText("关闭 AI 模式") : uiText("开启 AI 模式")} aria-label={uiText("AI 模式")} aria-pressed={semantic}
-        onClick={() => { request.current++; onToggle(); }}>
+      {(canToggle || desktopPresentation) && <button type="button" className="semantic-toggle" disabled={!canToggle}
+        title={uiText(canToggle ? semantic ? '关闭 AI 模式' : '开启 AI 模式' : '当前不可用')} aria-label={uiText('AI 模式')} aria-pressed={semantic}
+        onClick={onToggle ? () => { request.current++; onToggle(); } : undefined}>
         <Icon name="semantic" /><span className="semantic-toggle-label">{uiText("AI 模式")}</span>
         <span className="semantic-toggle-glow" ref={toggleGlow} aria-hidden="true" />
-      </button>
+      </button>}
       {image && semantic && <button type="button" title={image.name} aria-label={uiText("移除搜索图片")} className="search-image-clear" onClick={() => {
         request.current++; setError(''); onImage();
       }}><img src={image.dataUrl} alt="" /><Icon name="close" /></button>}

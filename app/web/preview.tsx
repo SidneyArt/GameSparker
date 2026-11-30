@@ -27,6 +27,7 @@ interface Props {
   onRestoreVersion?(id: string): void;
   busy: boolean;
   readOnly?: boolean;
+  desktopPresentation?: boolean;
   annotationActions?: AnnotationActions;
   imageTools?: {
     canSave: boolean;
@@ -35,9 +36,9 @@ interface Props {
   };
 }
 
-function VersionComparison({ left, right, versions, exit, restore, busy, annotationActions, backdrop, onBackdrop }: {
+function VersionComparison({ left, right, versions, exit, restore, busy, annotationActions, backdrop, onBackdrop, desktopPresentation }: {
   left: Version; right: Version; versions: Version[]; exit(id: string): void; restore?(id: string): void; busy: boolean; annotationActions?: AnnotationActions;
-  backdrop: ImageBackground; onBackdrop(next: ImageBackground): void;
+  backdrop: ImageBackground; onBackdrop(next: ImageBackground): void; desktopPresentation?: boolean;
 }) {
   const [[leftVersion, rightVersion], setPair] = useState<[Version, Version]>([left, right]);
   const compareStage = useRef<HTMLDivElement>(null);
@@ -87,9 +88,10 @@ function VersionComparison({ left, right, versions, exit, restore, busy, annotat
           <ImageBackgroundSelect value={backdrop} onChange={onBackdrop} />
           {mode !== 'split' && <label>{mode === 'overlay' ? uiText("右侧透明度") : uiText("擦除分界线")}<input type="range" min="0" max="100"
             value={mode === 'overlay' ? opacity : boundary} onChange={event => (mode === 'overlay' ? setOpacity : setBoundary)(+event.target.value)} /></label>}
-          {restore && <button className="outline-control" disabled={busy} onClick={() => restore(leftVersion.id)}>{uiText("基于左侧恢复")}</button>}
+          {(restore || desktopPresentation) && <button className="outline-control" disabled={busy || !restore}
+            onClick={restore ? () => restore(leftVersion.id) : undefined}>{uiText("基于左侧恢复")}</button>}
         </div>
-        <div className="image-view-actions"><AnnotationButton actions={annotationActions} capture={captureComparison} /></div>
+        <div className="image-view-actions"><AnnotationButton actions={annotationActions} showUnavailable={desktopPresentation} capture={captureComparison} /></div>
       </div>
       <div ref={compareStage} className={`comparison image-preview-background ${backdrop}${mode === 'split' ? '' : ' overlay'}`} data-mode={mode}
         style={{ '--compare-level': boundary + '%' } as CSSProperties}>
@@ -114,7 +116,7 @@ function VersionComparison({ left, right, versions, exit, restore, busy, annotat
 const fittedView = { zoom: 100, pan: { x: 0, y: 0 } };
 
 export function Preview({ asset, version, comments, highlighted, highlight, locate, region, onRegion, comparing, versions,
-  onExitCompare, onRestoreVersion, busy, readOnly, annotationActions, imageTools }: Props) {
+  onExitCompare, onRestoreVersion, busy, readOnly, desktopPresentation, annotationActions, imageTools }: Props) {
   const [{ zoom, pan }, setView] = useState(fittedView);
   const [marking, setDrawing] = useState(false);
   const drawing = marking && !readOnly;
@@ -239,12 +241,14 @@ export function Preview({ asset, version, comments, highlighted, highlight, loca
   }
 
   if (comparing) return <VersionComparison key={version.id + comparing.id} left={version} right={comparing} versions={versions}
-    exit={onExitCompare} restore={onRestoreVersion} busy={busy} annotationActions={annotationActions} backdrop={backdrop} onBackdrop={setBackdrop} />;
+    exit={onExitCompare} restore={readOnly ? undefined : onRestoreVersion} busy={busy}
+    annotationActions={readOnly ? undefined : annotationActions} backdrop={backdrop} onBackdrop={setBackdrop}
+    desktopPresentation={desktopPresentation} />;
   if (imageTools && canProcess && tool?.versionId === version.id) {
     return <div className="image-view-stage image-processing-view">
       <Suspense fallback={<p className="empty-note" role="status">{uiText('正在打开图片处理工具…')}</p>}>
         <ImageProcessingPane key={version.id + tool.id} tool={tool.id} source={source} background={backdrop} onBackground={setBackdrop}
-          {...imageTools} close={closeTool} />
+          {...imageTools} desktopPresentation={desktopPresentation} close={closeTool} />
       </Suspense>
     </div>;
   }
@@ -283,8 +287,9 @@ export function Preview({ asset, version, comments, highlighted, highlight, loca
         }}><Icon name={showSequence ? 'image' : 'play'} />{showSequence ? uiText("原图预览") : uiText("序列帧预览")}</button>}
         </div>
         <div className="image-view-actions">
-          {annotationActions && !readOnly && <AnnotationButton actions={annotationActions} disabled={imageFailed} capture={captureImageNote} />}
-          {!readOnly && !annotationActions && <button className="plain-icon" disabled={imageFailed} aria-label={uiText("框选批注")} title={uiText("框选批注")} aria-pressed={drawing} onClick={() => {
+          {(annotationActions && !readOnly || desktopPresentation) && <AnnotationButton actions={readOnly ? undefined : annotationActions}
+            showUnavailable={desktopPresentation} disabled={imageFailed} capture={captureImageNote} />}
+          {!readOnly && !annotationActions && !desktopPresentation && <button className="plain-icon" disabled={imageFailed} aria-label={uiText("框选批注")} title={uiText("框选批注")} aria-pressed={drawing} onClick={() => {
             if (!drawing && showSequence) { setSequenceMode(false); setView(fittedView); }
             setDrawing(!drawing); highlight(null);
           }}><Icon name="square" /></button>}
@@ -322,6 +327,6 @@ export function Preview({ asset, version, comments, highlighted, highlight, loca
       seek={index => { setPlaying(false); setFrameIndex(index); }} />
       : <footer className="preview-foot">{uiText("滚轮缩放 · 拖动平移")}</footer>}
     {asepriteOpen && <AsepritePreview version={version} backdrop={backdrop} onBackdrop={setBackdrop}
-      annotationActions={readOnly ? undefined : annotationActions} close={() => setAsepriteOpen(false)} />}
+      annotationActions={readOnly ? undefined : annotationActions} desktopPresentation={desktopPresentation} close={() => setAsepriteOpen(false)} />}
   </>;
 }

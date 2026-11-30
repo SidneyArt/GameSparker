@@ -96,6 +96,7 @@ interface HostEditor {
   entry?: ProjectHostEntry;
   name: string;
   destination: string;
+  hostKey?: string;
 }
 
 export interface HostSettingsPage { hostId: string; section: ModelSection | 'overview' | 'skills' | 'plugins' | 'mcp' }
@@ -111,7 +112,7 @@ const hostSettingsPages = [
   ['generation', 'spark', '资源生成模型'],
 ] as const;
 
-export function HostManagementDialog({ saveAppearance, browseHost, hosts, checks, check, save, remove, initialPage, initialSection, canManage, theme, onTheme, language, onLanguage,
+export function HostManagementDialog({ saveAppearance, browseHost, hosts, checks, check, save, saveStudio, remove, initialPage, initialSection, canManage, desktopPresentation, theme, onTheme, language, onLanguage,
   fonts, onFonts, followupMode, onFollowupMode, project, updateProject, onChanged, embedded, backLabel, localHostname, openGuide, close }: {
   hosts: readonly ProjectHostEntry[];
   saveAppearance(id: string, value: HostAppearance): void;
@@ -119,10 +120,12 @@ export function HostManagementDialog({ saveAppearance, browseHost, hosts, checks
   checks: Readonly<Record<string, HostCheck>>;
   check(host: ProjectHost): Promise<HostCheck>;
   save(destination: string, name: string, replacingId?: string): void;
-  remove(id: string): void;
+  saveStudio?(input: { destination: string; name: string; hostKey?: string }): Promise<string>;
+  remove(id: string): void | Promise<void>;
   initialPage?: HostSettingsPage;
   initialSection?: AppSettingsSection;
   canManage: boolean;
+  desktopPresentation?: boolean;
   theme: ThemePreference;
   onTheme(value: ThemePreference): void;
   language: Language;
@@ -144,19 +147,26 @@ export function HostManagementDialog({ saveAppearance, browseHost, hosts, checks
   const dialog = useRef<HTMLDialogElement>(null);
   const settingsPage = useRef<HTMLElement>(null);
   const localAvailable = Boolean(desktop?.projectDirectories);
+  const studio = Boolean(desktopPresentation);
+  const visibleHosts = hosts;
   const [query, setQuery] = useState('');
   const [editor, setEditor] = useState<HostEditor>();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [publicKey, setPublicKey] = useState('');
   const search = query.trim().toLocaleLowerCase();
   const machineName = (entry: ProjectHostEntry) => entry.host?.kind === 'local' ? localHostname : entry.hostname || checks[entry.id]?.hostname;
-  const rows = hosts.filter(item => [machineName(item) ?? '', projectHostName(item), item.name, item.host?.kind === 'ssh' ? item.host.destination : '']
+  const rows = visibleHosts.filter(item => [machineName(item) ?? '', projectHostName(item), item.name, item.host?.kind === 'ssh' ? item.host.destination : '']
     .some(value => value.toLocaleLowerCase().includes(search)));
-  const [page, setPage] = useState(initialPage);
-  const [section, setSection] = useState<AppSettingsSection | undefined>(initialSection ?? (initialPage ? undefined : 'hosts'));
-  const selected = (page && findProjectHost(hosts, page.hostId)) ?? hosts[0];
+  const canOpenPage = (value: HostSettingsPage) => value.section === 'overview' || canManage
+    && (!studio || value.hostId === 'service' || value.hostId.startsWith('ssh:'));
+  const firstPage = initialPage && canOpenPage(initialPage) ? initialPage : undefined;
+  const [requestedPage, setPage] = useState(firstPage);
+  const page = requestedPage && canOpenPage(requestedPage) ? requestedPage : undefined;
+  const [section, setSection] = useState<AppSettingsSection | undefined>(initialSection ?? (firstPage ? undefined : 'hosts'));
+  const selected = (page && findProjectHost(visibleHosts, page.hostId)) ?? visibleHosts[0];
   const localAgent = selected?.host?.kind === 'local' && (!page || ['overview', 'providers', 'skills', 'plugins', 'mcp'].includes(page.section));
-  const runtimeHost = localAgent || selected?.host?.kind === 'ssh' ? selected : findProjectHost(hosts, 'service');
+  const runtimeHost = localAgent || selected?.host?.kind === 'ssh' ? selected : findProjectHost(visibleHosts, 'service');
   const runtime = runtimeHost ? machineName(runtimeHost) || projectHostName(runtimeHost) : location.host;
   const runtimeId = !localAgent && selected?.host?.kind !== 'ssh' ? 'service' : runtimeHost?.id ?? 'service';
   const address = selected?.host?.kind === 'local' ? '本机文件系统' : selected?.host?.destination ?? location.host;
@@ -172,6 +182,7 @@ export function HostManagementDialog({ saveAppearance, browseHost, hosts, checks
   }
 
   function go(next: AppSettingsSection | HostSettingsPage) {
+    if (typeof next !== 'string' && !canOpenPage(next)) return;
     setEditor(undefined); setError('');
     if (typeof next === 'string') setSection(next);
     else { setPage(next); setSection(undefined); }
@@ -180,6 +191,8 @@ export function HostManagementDialog({ saveAppearance, browseHost, hosts, checks
   function edit(entry?: ProjectHostEntry) {
     setError('');
     setEditor({ entry, name: entry?.name ?? '', destination: entry?.host?.kind === 'ssh' ? entry.host.destination : '' });
+    if (studio && !publicKey) void api<{ publicKey: string }>('/hosts/ssh-key')
+      .then(result => setPublicKey(result.publicKey)).catch(cause => setError(describeError(cause)));
   }
 
   async function submit() {
@@ -187,6 +200,11 @@ export function HostManagementDialog({ saveAppearance, browseHost, hosts, checks
     setSaving(true);
     setError('');
     try {
+      if (saveStudio) {
+        const hostId = await saveStudio({ destination: editor.destination, name: editor.name, hostKey: editor.hostKey?.trim() || undefined });
+        setQuery(''); go({ hostId, section: 'overview' });
+        return;
+      }
       const destination = normalizeProjectHostDestination(editor.destination);
       const host: ProjectHost = { kind: 'ssh', destination };
       const key = projectHostId(host);
@@ -203,6 +221,14 @@ export function HostManagementDialog({ saveAppearance, browseHost, hosts, checks
       save(destination, editor.name, editor.entry?.id);
       setQuery(''); go({ hostId: key, section: 'overview' });
     } catch (cause) { setError(describeError(cause)); }
+    finally { setSaving(false); }
+  }
+
+  async function forget(id: string) {
+    setError('');
+    setSaving(true);
+    try { await remove(id); setPage(undefined); go('hosts'); }
+    catch (cause) { setError(describeError(cause)); }
     finally { setSaving(false); }
   }
 
@@ -224,26 +250,31 @@ export function HostManagementDialog({ saveAppearance, browseHost, hosts, checks
           <h3>{uiText("应用")}</h3>
           {([['appearance', 'sun', '外观'], ['notifications', 'bell', '通知'], ['agent', 'agent', 'Agent 会话']] as const).map(([id, icon, label]) =>
             <button key={id} disabled={saving} aria-current={section === id ? 'page' : undefined} onClick={() => go(id)}><Icon name={icon} />{uiText(label)}</button>)}
-          {canManage && <button disabled={saving} aria-current={section === 'hosts' ? 'page' : undefined}
+          {(canManage || desktopPresentation) && <button disabled={saving} aria-current={section === 'hosts' ? 'page' : undefined}
             onClick={() => go('hosts')}><Icon name="hosts" />{uiText("主机管理")}</button>
           }
           {openGuide && <button disabled={saving} type="button" aria-haspopup="dialog" onClick={openGuide}>
             <Icon name="spark" />{uiText('新手引导')}
           </button>}
         </div>
-        {canManage && selected && <div className="settings-nav-group settings-host-nav" role="group" aria-label={uiText("主机配置")}>
+        {(canManage || desktopPresentation) && selected && <div className="settings-nav-group settings-host-nav" role="group" aria-label={uiText("主机配置")}>
           <h3>{uiText("主机配置")}</h3>
           <label className="settings-host-picker"><HostLogo host={selected} />
-            <select aria-label={uiText("配置主机")} value={selected.id} disabled={saving}
-              onChange={event => go({ hostId: event.target.value, section: page?.section ?? 'overview' })}>
-              {hosts.map(host => {
+            <select aria-label={uiText("配置主机")} value={selected.id} disabled={saving || !canManage}
+              onChange={event => {
+                const hostId = event.target.value;
+                const next = { hostId, section: page?.section ?? 'overview' } satisfies HostSettingsPage;
+                go(canOpenPage(next) ? next : { hostId, section: 'overview' });
+              }}>
+              {visibleHosts.map(host => {
                 const status = checks[host.id];
                 const hostname = machineName(host);
                 const label = hostname || (status?.state === 'checking' ? uiText('正在读取主机名…') : uiText('主机名未知'));
                 return <option key={host.id} value={host.id}>{hostname ? label : label + ' · ' + projectHostName(host)}</option>;
               })}</select></label>
           {hostSettingsPages.map(([tab, icon, label]) =>
-            <button key={tab} disabled={saving} aria-current={!section && !editor && page?.section === tab ? 'page' : undefined}
+            <button key={tab} disabled={saving || !canOpenPage({ hostId: selected.id, section: tab })}
+              aria-current={!section && !editor && page?.section === tab ? 'page' : undefined}
               onClick={() => go({ hostId: selected.id, section: tab })}><Icon name={icon} />{uiText(label)}</button>)}
         </div>}
       </nav>
@@ -252,9 +283,11 @@ export function HostManagementDialog({ saveAppearance, browseHost, hosts, checks
       <div className="settings-content">
       <header className="settings-page-heading">
         <h2 id={titleId}>{title}</h2>
-        {modelPage && <div className="host-settings-runtime"><Icon name={localAgent ? 'monitor' : 'hosts'} /><span>{uiText("执行主机")}</span>
+        {modelPage && <div className="host-settings-runtime"><Icon name={localAgent ? 'monitor' : 'hosts'} /><span>{uiText(studio && runtimeHost?.host?.kind === 'ssh' ? '配置主机' : '执行主机')}</span>
           <strong className="truncate" title={runtime}>{runtime}</strong></div>}
       </header>
+      {modelPage && studio && runtimeHost?.host?.kind === 'ssh' && page.section !== 'skills' && page.section !== 'plugins' &&
+        <p className="muted">{uiText('仅监听 SSH 主机本机的 HTTP 模型可填写 http://ssh.localhost:端口，保留原 API 路径。')}</p>}
     {section === 'agent' ? <section aria-labelledby={`${titleId}-sending`}>
         <h3 className="settings-section-title" id={`${titleId}-sending`}>{uiText('发送')}</h3>
         <div className="settings-group">
@@ -299,10 +332,19 @@ export function HostManagementDialog({ saveAppearance, browseHost, hosts, checks
           onChange={event => setEditor({ ...editor, name: event.target.value })} />
       </label>
       <label className="field">{uiText("SSH 地址")}<input value={editor.destination} required placeholder={uiText("render-host 或 ssh://user@host:22")} maxLength={512} disabled={saving}
-          readOnly={Boolean(editor.entry?.projectCount)}
+          readOnly={Boolean(editor.entry && (studio || editor.entry.projectCount))}
           spellCheck={false} autoComplete="off" autoCapitalize="none" onChange={event => setEditor({ ...editor, destination: event.target.value })} />
       </label>
-      {desktop?.sshWorkspaces?.connect && <label className="field">{uiText("工作区服务密码")}
+      {studio && <>
+        <label className="field">{uiText('SSH 主机指纹或公钥')}<input value={editor.hostKey ?? ''} required={!editor.entry} maxLength={4500}
+          placeholder={editor.entry ? uiText('留空保留已保存的指纹') : 'SHA256:…'} spellCheck={false} disabled={saving}
+          onChange={event => setEditor({ ...editor, hostKey: event.target.value })} /></label>
+        <label className="field">{uiText('网页工作区 SSH 公钥')}
+          <textarea rows={2} readOnly value={publicKey} onFocus={event => event.currentTarget.select()} />
+          <small>{uiText('将此公钥添加到远程账户的 authorized_keys，并在远程主机安装 Python 3。')}</small>
+        </label>
+      </>}
+      {!studio && desktop?.sshWorkspaces?.connect && <label className="field">{uiText("工作区服务密码")}
         <span className="host-password-field"><input type={editor.reveal ? "text" : "password"} autoComplete="new-password"
           placeholder={uiText(editor.entry ? "留空保留已保存的密码" : "可选")} value={editor.password ?? ""} maxLength={1024} disabled={saving}
           onChange={e => setEditor({ ...editor, password: e.target.value || undefined })} />
@@ -314,10 +356,7 @@ export function HostManagementDialog({ saveAppearance, browseHost, hosts, checks
         : null}
       {error && <p className="error host-check-detail" role="alert">{uiText(error)}</p>}
       <footer className="host-manager-actions">
-        {editor.entry?.saved && <button type="button" className="host-forget" disabled={saving} onClick={() => {
-          remove(editor.entry!.id);
-          setPage(undefined); go('hosts');
-        }}>{uiText("移出已保存")}</button>}
+        {editor.entry?.saved && <button type="button" className="host-forget" disabled={saving} onClick={() => void forget(editor.entry!.id)}>{uiText("移出已保存")}</button>}
         <button type="button" disabled={saving} onClick={() => setEditor(undefined)}>{uiText("取消")}</button>
         <button className="primary" disabled={saving || !editor.destination.trim()}>
           {saving ? uiText("正在保存…") : editor.entry ? uiText("保存设置") : uiText("连接并保存")}
@@ -326,7 +365,8 @@ export function HostManagementDialog({ saveAppearance, browseHost, hosts, checks
     </form> : section !== 'hosts' && selected && page ? <section className="host-configuration-page">
         {page.section === 'overview' ? <>
           <h3 className="settings-section-title">{uiText("连接信息")}</h3>
-          <HostLogoEditor key={selected.id} host={selected} label={uiText("更换主机图标")} save={value => saveAppearance(selected.id, value)} />
+          <HostLogoEditor key={selected.id} host={selected} label={uiText("更换主机图标")}
+            save={canManage ? value => saveAppearance(selected.id, value) : undefined} />
           <dl className="host-facts">
             <div><dt>{uiText("连接方式")}</dt><dd>{selected.host?.kind === 'ssh' ? 'SSH' : selected.host ? uiText("本机目录") : uiText("工作区连接")}</dd></div>
             <div><dt>{selected.host?.kind === 'local' ? uiText("文件位置") : uiText("地址")}</dt><dd>{selected.host?.kind === 'local' ? uiText(address) : address}</dd></div>
@@ -336,13 +376,13 @@ export function HostManagementDialog({ saveAppearance, browseHost, hosts, checks
           {selected.host?.kind === 'ssh' && <><CheckFeedback result={checks[selected.id]} destination={selected.host.destination} /><div className="host-manager-actions">
             <button disabled={checks[selected.id]?.state === 'checking'} onClick={() => selected.host && void check(selected.host)}>
               {checks[selected.id]?.state === 'checking' ? uiText("正在检测…") : checks[selected.id]?.state === 'unreachable' ? uiText("重新检测") : uiText("检测连接")}</button>
-            {desktop?.sshWorkspaces && checks[selected.id]?.projects && <button onClick={() => {
+            {(studio || desktop?.sshWorkspaces && checks[selected.id]?.projects) && <button onClick={() => {
               if (selected.host?.kind === 'ssh') browseHost(selected.host.destination);
             }}>{uiText('查看主机工程')}</button>}
             {error && <small role="alert">{error}</small>}
             <button type="button" onClick={() => edit(selected)}><Icon name="edit" />{uiText("编辑主机")}</button>
           </div></>}
-        </> : page.section === 'plugins' ? <PluginManagement key={selected.id} host={selected} project={project}
+        </> : page.section === 'plugins' ? <PluginManagement key={selected.id} host={selected} project={project} hosted={studio}
           updateProject={updateProject} onHostChanged={onChanged} onSaving={setSaving} />
           : page.section === 'skills' ? <HostSkillsSettings key={runtimeId} hostId={runtimeId} onChanged={onChanged} />
           : page.section === 'mcp' ? <HostMcpSettings key={runtimeId} hostId={runtimeId} onChanged={onChanged} />
@@ -353,7 +393,7 @@ export function HostManagementDialog({ saveAppearance, browseHost, hosts, checks
         <label className="host-manager-search"><Icon name="search" />
           <input type="search" aria-label={uiText("搜索主机")} placeholder={uiText("搜索主机…")} value={query} onChange={event => setQuery(event.target.value)} />
         </label>
-        <button type="button" onClick={() => edit()}><Icon name="plus" />{uiText("添加主机")}</button>
+        <button type="button" disabled={!canManage} onClick={() => edit()}><Icon name="plus" />{uiText("添加主机")}</button>
       </div>
       <div className="host-manager-list">
         <div className="host-manager-columns" aria-hidden="true"><span>{uiText("图标")}</span><span>{uiText("主机")}</span><span>{uiText("状态")}</span><span>{uiText("工程")}</span></div>
@@ -367,7 +407,7 @@ export function HostManagementDialog({ saveAppearance, browseHost, hosts, checks
             : status?.state ?? (connectedBackend ? 'available' : undefined);
           const name = machineName(entry) || projectHostName(entry);
           return <section className="host-manager-row" key={entry.id} aria-label={name}>
-            <HostLogoEditor host={entry} save={value => saveAppearance(entry.id, value)} />
+            <HostLogoEditor host={entry} save={canManage ? value => saveAppearance(entry.id, value) : undefined} />
             <div className="host-manager-identity">
               <div className="host-manager-info">
                 <strong className="truncate" title={name}>{name}</strong>

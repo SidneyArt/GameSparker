@@ -11,7 +11,9 @@ import { mediaStem, type BoardOutput } from './whiteboard-media.ts';
 import { Icon } from './workspace-chrome.tsx';
 import './video-tools.css';
 
-function VideoChromaTool({ source, save, saving }: { source: VideoToolSource; save?: SaveVideoOutput; saving: boolean }) {
+function VideoChromaTool({ source, save, saving, desktopPresentation }: {
+  source: VideoToolSource; save?: SaveVideoOutput; saving: boolean; desktopPresentation?: boolean;
+}) {
   const { video, duration, sourceError } = useVideoToolSource();
   const canvas = useRef<HTMLCanvasElement>(null);
   const renderer = useRef<ReturnType<typeof videoChromaRenderer>>(undefined);
@@ -90,14 +92,14 @@ function VideoChromaTool({ source, save, saving }: { source: VideoToolSource; sa
         <progress max={duration || 1} value={Math.min(duration, position)} aria-label={uiText('正在编码透明视频…')} />
         <button type="button" onClick={() => work.current?.abort()}>{uiText('取消处理')}</button>
       </>}
-      {save && <button type="button" className="primary" disabled={!duration || busy || saved || !!(sourceError || previewError)}
-        onClick={() => void exportVideo()}>{uiText('保存为透明视频')}</button>}
+      {(save || desktopPresentation) && <button type="button" className="primary" disabled={!save || !duration || busy || saved || !!(sourceError || previewError)}
+        title={!save ? uiText('当前工程处于只读状态。') : undefined} onClick={save ? () => void exportVideo() : undefined}>{uiText('保存为透明视频')}</button>}
     </footer>
   </>;
 }
 
-export function VideoToolDialog({ tool, source, save, close, closeOnSave }: {
-  tool: VideoTool; source: VideoToolSource; save?: SaveVideoOutput; close(): void; closeOnSave?: boolean;
+export function VideoToolDialog({ tool, source, save, close, closeOnSave, desktopPresentation }: {
+  tool: VideoTool; source: VideoToolSource; save?: SaveVideoOutput; close(): void; closeOnSave?: boolean; desktopPresentation?: boolean;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [saving, setSaving] = useState(false);
@@ -106,7 +108,7 @@ export function VideoToolDialog({ tool, source, save, close, closeOnSave }: {
     setSaving(true);
     try { await save(...args); if (closeOnSave) close(); }
     finally { setSaving(false); }
-  }), saving };
+  }), saving, desktopPresentation };
   return <PaneDialog dialogRef={dialog} className="video-tool-dialog" aria-label={title}
     onCancel={event => { event.preventDefault(); if (!saving) close(); }}>
     <header><strong>{title}</strong><span className="truncate" title={source.name}>{source.name}</span>

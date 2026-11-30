@@ -143,7 +143,7 @@ async function runBoardGeneration(config: Config, settings: AgentSettings, input
   return asset;
 }
 
-export async function boardJobs(config: Config, settings: AgentSettings, verb: string, path: string, body?: unknown) {
+export async function boardJobs(config: Config, settings: AgentSettings, verb: string, path: string, body?: unknown, scope = '') {
   await settings.load();
   if (path === '/board-jobs/catalog' && verb === 'GET') return boardCatalog(settings);
   if (path === '/board-jobs/animations' && verb === 'GET') {
@@ -154,7 +154,8 @@ export async function boardJobs(config: Config, settings: AgentSettings, verb: s
   if (path === '/board-jobs' && verb === 'POST') {
     const unlimitedAssets = Boolean(config.desktopWorkspaceToken || config.desktopAgent || unlimitedAssetBytes());
     const input = submission(unlimitedAssets).parse(body);
-    const previous = jobs.get(input.id);
+    const jobKey = scope + ':' + input.id;
+    const previous = jobs.get(jobKey);
     if (previous) return previous.view;
     validateReferences(input, unlimitedAssets);
     const catalog = boardCatalog(settings);
@@ -166,7 +167,7 @@ export async function boardJobs(config: Config, settings: AgentSettings, verb: s
     }
     const { id } = input, controller = new AbortController();
     const entry: Entry = { view: { id, state: 'running' }, controller, started: performance.now() };
-    jobs.set(id, entry);
+    jobs.set(jobKey, entry);
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(30 * 60_000)]);
     void runBoardGeneration(config, settings, input, signal, unlimitedAssets).then(({ mime, data }) => {
       if (controller.signal.aborted) return;
@@ -177,12 +178,12 @@ export async function boardJobs(config: Config, settings: AgentSettings, verb: s
       entry.view = { id, state: 'failed', message: signal.aborted ? '生成任务等待超时。'
         : cause instanceof AppError ? cause.message : '生成请求未完成，请检查主机网络和供应商任务记录。' };
     }).finally(() => {
-      setTimeout(() => { if (jobs.get(id) === entry) jobs.delete(id); }, retention).unref();
+      setTimeout(() => { if (jobs.get(jobKey) === entry) jobs.delete(jobKey); }, retention).unref();
     });
     return entry.view;
   }
   const [, , id, offset, ...extra] = path.split('/');
-  const entry = idSchema.safeParse(id).success ? jobs.get(id) : undefined;
+  const entry = idSchema.safeParse(id).success ? jobs.get(scope + ':' + id) : undefined;
   if (!entry || extra.length) throw new AppError(404, '生成任务已过期，或执行主机已重新启动。');
   if (verb === 'DELETE' && offset === undefined) {
     if (entry.view.state === 'running') {

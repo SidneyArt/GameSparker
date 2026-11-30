@@ -34,6 +34,7 @@ export type SaveWhiteboardMedia = (items: { file: File; operation: string }[], f
 export type WhiteboardAgentSelection = { references: Reference[]; attachments: DraftAttachment[] };
 type Props = {
   asset: Asset; assets: Asset[]; editable: boolean; locateAsset?(asset: Asset): void;
+  desktopPresentation?: boolean;
   openAsset?(ref: Reference): void;
   save?: SaveWhiteboard; readOnlyMessage?: string;
   saveMedia?: SaveWhiteboardMedia; generationPath?: string; textGenerationPath?: string; generationRevision?: number;
@@ -43,8 +44,9 @@ type Props = {
   ref?: Ref<{ flush(): Promise<void> }>;
 };
 
-export function WhiteboardPane({ asset, assets, editable, locateAsset, openAsset, save, ref, readOnlyMessage, saveMedia,
+export function WhiteboardPane({ asset, assets, editable: canEdit, desktopPresentation = false, locateAsset, openAsset, save, ref, readOnlyMessage, saveMedia,
   generationPath, textGenerationPath, generationRevision = 0, settings, sendToAgent, onAgentSelection, startWithTemplates }: Props) {
+  const editable = canEdit && !desktopPresentation;
   const session = useMemo(() => whiteboardSession(asset.projectId + '/' + asset.id + (editable ? '' : '/view/' + asset.latest.id)),
     [asset.projectId, asset.id, editable, editable ? '' : asset.latest.id]);
   const state = useSyncExternalStore(session.subscribe, session.getSnapshot);
@@ -66,8 +68,8 @@ export function WhiteboardPane({ asset, assets, editable, locateAsset, openAsset
   const watchingJobs = useRef(new Map<string, AbortController>());
   const submittingJobs = useRef(new Set<string>());
   const pausedJobs = useRef(new Set<string>());
-  const liveSaveMedia = useRef(saveMedia);
-  liveSaveMedia.current = saveMedia;
+  const liveSaveMedia = useRef(editable ? saveMedia : undefined);
+  liveSaveMedia.current = editable ? saveMedia : undefined;
   const assetsById = useMemo(() => new Map(assets.map(item => [item.id, item])), [assets]);
   const assetsByPath = useMemo(() => new Map(assets.map(item => [boardFilePath(item), item])), [assets]);
   const configuringNode = state.board?.nodes.find((node): node is WhiteboardGenerationNode => node.type === 'generation' && node.id === configuring);
@@ -246,7 +248,7 @@ export function WhiteboardPane({ asset, assets, editable, locateAsset, openAsset
   async function stopGeneration(node: WhiteboardGenerationNode) {
     const path = generationRoutes[node.tool === 'text' ? 'text' : 'default'];
     const id = node.jobId;
-    if (!id || !path) return;
+    if (!editable || !id || !path) return;
     try {
       const job = await api<{ state: string }>(path + '/' + id, { method: 'DELETE' });
       if (job.state === 'done') { retryGeneration(node); return; }
@@ -330,7 +332,7 @@ export function WhiteboardPane({ asset, assets, editable, locateAsset, openAsset
   }
 
   function attachFiles(files: File[], point: FileInsertion) {
-    if (!files.length) return;
+    if (!editable || !files.length) return;
     setFileError('');
     setReading(true);
     const task = readFiles(files, point);
@@ -437,16 +439,17 @@ export function WhiteboardPane({ asset, assets, editable, locateAsset, openAsset
     : picker?.notes ? assets.filter(item => item.latest.mime === 'text/markdown') : assets;
   return <section className="wb-pane" aria-label={asset.latest.filename} onKeyDownCapture={e => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
-      e.preventDefault(); e.stopPropagation(); void flush().catch(() => {});
+      e.preventDefault(); e.stopPropagation();
+      if (editable) void flush().catch(() => {});
     }
   }}>
-    {state.board ? <WhiteboardEditor board={state.board} onChange={session.change} readOnly={!editable}
+    {state.board ? <WhiteboardEditor board={state.board} onChange={session.change} readOnly={!editable} desktopPresentation={desktopPresentation}
       undo={session.canUndo ? session.undo : undefined} redo={session.canRedo ? session.redo : undefined}
       onSelectionChange={editable && sendToAgent ? nodes => setAgentSelection(expandSelection(nodes)) : undefined}
       onAddFiles={setPicker} onDropFiles={dropFiles} openFile={openImage} focus={focus}
-      onTemplates={editable ? setTemplatePoint : undefined}
+      onTemplates={editable || desktopPresentation ? setTemplatePoint : undefined}
       generationActions={generationActions} onCreateGeneration={generationPath ? addGenerator : undefined}
-      renderCreation={generationPath ? point => <BoardToolMenu label="生成素材" icon="spark" items={
+      renderCreation={generationPath || desktopPresentation ? point => <BoardToolMenu label="生成素材" icon="spark" items={
         generationActions.map(({ tool, name, icon }) => ({ label: name, icon, choose: () => addGenerator(tool, point) }))} /> : undefined}
       renderSelection={nodes => {
         const media = nodes.flatMap(node => node.type === 'file' ? [sourceFor(node)] : [])
@@ -481,7 +484,7 @@ export function WhiteboardPane({ asset, assets, editable, locateAsset, openAsset
               if (window.confirm(uiText('舍弃当前未保存的修改并重新读取白板？'))) void session.load(asset.latest, true);
             }}><Icon name="reload" />{uiText("重新载入")}</button>
           </>}</>
-        : reading ? uiText("正在读取附件…") : state.phase === 'loading' ? null : !editable ? uiText(readOnlyMessage || '只读')
+        : reading ? uiText("正在读取附件…") : state.phase === 'loading' ? null : !editable && !desktopPresentation ? uiText(readOnlyMessage || '只读')
         : state.phase === 'saved' ? <><Icon name="check" />{uiText("已保存")}</> : state.phase === 'saving' ? uiText("正在保存…") : uiText("待保存")}
       {!fileError && lastOutputs.length > 0 && <button type="button" className="wb-locate-output" onClick={() => {
         setFocus({ ids: lastOutputs, select: true }); setLastOutputs([]);
@@ -492,7 +495,7 @@ export function WhiteboardPane({ asset, assets, editable, locateAsset, openAsset
         try { addNodes([projectFile(item)], picker); setFileError(''); } catch (cause) { setFileError(describeError(cause)); }
         setPicker(null);
       }} onLocal={() => { insertion.current = picker; setPicker(null); fileInput.current?.click(); }} />}
-    {editable && templatePoint && state.board && <WhiteboardTemplatePicker close={() => setTemplatePoint(null)} apply={async (template, density, presets) => {
+    {(editable || desktopPresentation) && templatePoint && state.board && <WhiteboardTemplatePicker close={() => setTemplatePoint(null)} apply={editable ? async (template, density, presets) => {
       const result = await createWhiteboardTemplate(template, density, presets, { x: 0, y: 0 });
       const board = session.getSnapshot().board;
       const group = result.nodes[0];
@@ -503,7 +506,7 @@ export function WhiteboardPane({ asset, assets, editable, locateAsset, openAsset
       if (!unlimitedDesktopAssets && new Blob([JSON.stringify(next)]).size > maxWhiteboardBytes) throw new Error('这些附件会使白板超过 24 MiB。项目文件可从列表引用，无需内嵌。');
       session.change(next);
       setFocus({ ids: nodes.slice(1, Math.min(nodes.length, template.id === 'effects' || template.id === 'animation' ? 5 : 4)).map(node => node.id), select: false });
-    }} />}
+    } : undefined} />}
     {mediaIntent && <BoardMediaDialog key={mediaIntent.tool} {...mediaIntent} close={() => setMediaIntent(undefined)}
       changeTool={tool => handleTool(tool, mediaIntent.sources)}
       save={(outputs, sources, signal, columns, operation) => {

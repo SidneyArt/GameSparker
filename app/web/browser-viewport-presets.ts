@@ -98,8 +98,8 @@ export function resolvePreviewDevice({ name, orientation }: BrowserDeviceSelecti
   return orientation && deviceOrientation(preset) !== orientation ? rotatedViewport(preset) : preset;
 }
 
-export function templatePreviewViewport(templateId?: string) {
-  const orientation = templateId === 'pixel-farm' ? 'landscape' : templateId === 'cartoon-match' ? 'portrait' : undefined;
+export function templatePreviewViewport(templateId?: string, requestedOrientation?: BrowserDeviceSelection['orientation']) {
+  const orientation = requestedOrientation ?? (templateId === 'pixel-farm' ? 'landscape' : templateId === 'cartoon-match' ? 'portrait' : undefined);
   return orientation ? resolvePreviewDevice({ name: defaultTemplateDevice, orientation }) : undefined;
 }
 

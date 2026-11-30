@@ -7,12 +7,13 @@ import './update-button.css';
 
 const NotesMarkdown = lazy(() => import('./agent-markdown.tsx'));
 
-function useDesktopUpdate(bridge: DesktopUpdate) {
+function useDesktopUpdate(bridge?: DesktopUpdate) {
   const [state, setState] = useState<DesktopUpdateState>();
   const revision = useRef(0);
   useLanguage();
 
   useEffect(() => {
+    if (!bridge) return;
     let active = true;
     const before = revision.current;
     const unsubscribe = bridge.subscribe(next => {
@@ -26,7 +27,7 @@ function useDesktopUpdate(bridge: DesktopUpdate) {
 
   async function check() {
     const before = revision.current;
-    const next = await bridge.check();
+    const next = await bridge?.check();
     if (next && before === revision.current) {
       revision.current++;
       setState(next);
@@ -109,11 +110,11 @@ function updateStatusText(state?: DesktopUpdateState) {
   }
 }
 
-export function UpdateSettings({ bridge }: { bridge: DesktopUpdate }) {
+export function UpdateSettings({ bridge }: { bridge?: DesktopUpdate }) {
   const { state, check } = useDesktopUpdate(bridge);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
-  const phase = state?.phase;
+  const phase = bridge ? state?.phase : 'disabled';
   const install = phase === 'available' || phase === 'error' && Boolean(state?.version);
   const locked = pending || phase === 'checking' || phase === 'downloading' || phase === 'installing';
 
@@ -128,7 +129,7 @@ export function UpdateSettings({ bridge }: { bridge: DesktopUpdate }) {
 
   return <section className="account-update">
     <h3>{uiText('软件更新')}</h3>
-    <p role="status" className={phase === 'error' ? 'error' : 'muted'}>{updateStatusText(state)}</p>
+    <p role="status" className={phase === 'error' ? 'error' : 'muted'}>{updateStatusText(bridge ? state : { phase: 'disabled' })}</p>
     {state?.notes && <details className="account-update-notes" key={state.version}>
       <summary>{uiText('更新内容')}</summary>
       <div className="account-update-notes-body">
@@ -137,12 +138,12 @@ export function UpdateSettings({ bridge }: { bridge: DesktopUpdate }) {
     </details>}
     <div className="account-update-actions">
       <button type="button" disabled={locked || phase === 'disabled'} className={install ? 'primary' : undefined}
-        onClick={() => void run(install ? bridge.install : check, '无法启动更新，请重试。')}>
+        onClick={() => { if (bridge) void run(install ? bridge.install : check, '无法启动更新，请重试。'); }}>
         <Icon name={install ? 'download' : 'refresh'} />
         {phase === 'downloading' || phase === 'installing' ? updateStatusText(state)
           : install ? updateInstallLabel(state?.version) : uiText('检查更新')}
       </button>
-      {bridge.openReleases && phase !== 'disabled' && <button type="button" disabled={pending}
+      {bridge?.openReleases && phase !== 'disabled' && <button type="button" disabled={pending}
         onClick={() => void run(async () => { await bridge.openReleases?.(); }, '无法打开 GitHub 发布页。')}>
         {uiText('在 GitHub 查看版本')}
       </button>}

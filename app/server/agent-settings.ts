@@ -175,14 +175,23 @@ export class AgentSettings {
   private updating = Promise.resolve();
   private readonly path: string;
   private readonly config: Config;
+  private readonly fallbackPath?: string;
 
-  constructor(config: Config) { this.config = config; this.path = join(config.dataDir, 'agent-connections.json'); }
+  readonly hostedBlender?: string;
+
+  constructor(config: Config, hostedBlender?: string, fallbackDirectory?: string) {
+    this.config = config;
+    this.hostedBlender = hostedBlender;
+    this.path = join(config.dataDir, 'agent-connections.json');
+    if (fallbackDirectory) this.fallbackPath = join(fallbackDirectory, 'agent-connections.json');
+  }
 
   private async readDisk(): Promise<Saved> {
-    const raw = await readFile(this.path, 'utf8').catch(cause => {
+    const read = (path: string) => readFile(path, 'utf8').catch(cause => {
       if ((cause as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
       throw cause;
     });
+    const raw = await read(this.path) ?? (this.fallbackPath ? await read(this.fallbackPath) : undefined);
     return raw === undefined ? {} : savedSchema.parse(JSON.parse(raw));
   }
 
@@ -383,7 +392,12 @@ export class AgentSettings {
     }));
   }
 
-  blender() { return this.saved.blender ?? { enabled: false, executable: '' }; }
+  blender() {
+    if (this.hostedBlender !== undefined) {
+      return { enabled: Boolean(this.hostedBlender) && (this.saved.blender?.enabled ?? true), executable: this.hostedBlender };
+    }
+    return this.saved.blender ?? { enabled: false, executable: '' };
+  }
 
   async changeBlender(value: z.infer<typeof blenderConfigSchema>) {
     await this.update(next => { next.blender = value; });

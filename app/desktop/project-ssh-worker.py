@@ -4,6 +4,7 @@ import fcntl
 import gzip
 import hashlib
 import json
+import locale
 import os
 import re
 import shutil
@@ -15,6 +16,7 @@ import tempfile
 import uuid
 import xml.etree.ElementTree as ET
 from contextlib import contextmanager, suppress
+from functools import lru_cache
 from urllib.parse import urlsplit
 
 
@@ -372,6 +374,26 @@ def svn_url(value):
     return value
 
 
+@lru_cache(maxsize=1)
+def svn_environment():
+    environment = os.environ.copy()
+    current = locale.setlocale(locale.LC_CTYPE)
+    try:
+        for candidate in ('', 'C.UTF-8', 'en_US.UTF-8', 'UTF-8'):
+            try:
+                name = locale.setlocale(locale.LC_CTYPE, candidate)
+            except locale.Error:
+                continue
+            if locale.nl_langinfo(locale.CODESET).lower().replace('-', '') == 'utf8':
+                if candidate:
+                    # SSH sessions may start in the C locale, even for a UTF-8 repository.
+                    environment['LC_ALL'] = name
+                break
+    finally:
+        locale.setlocale(locale.LC_CTYPE, current)
+    return environment
+
+
 def svn(*args, cwd):
     # Non-interactive SSH sessions can omit the user's installed command-line tools.
     binary = shutil.which('svn') or shutil.which('svn', path=os.path.expanduser('~/.local/bin'))
@@ -384,7 +406,7 @@ def svn(*args, cwd):
         limit = (32 if args[0] == 'status' else 4) * 1024**2
     with tempfile.TemporaryFile() as output:
         result = subprocess.run([binary, args[0], '--non-interactive', '--no-auth-cache', *args[1:]],
-                                cwd=cwd, stdin=subprocess.DEVNULL, stdout=output,
+                                cwd=cwd, env=svn_environment(), stdin=subprocess.DEVNULL, stdout=output,
                                 stderr=subprocess.STDOUT, timeout=600 if selected_commit else 90, check=False)
         output.seek(0)
         raw = output.read(limit + 1)
@@ -506,7 +528,7 @@ def prepare_project_root(parent, directory, payload):
                                  or template.get('relative') != 'index.html'):
         raise ValueError('模板工程需要新的目录，可选 Git。')
     template_assets = template.get('assets', []) if template is not None else []
-    template_extensions = {'.glb', '.mp3', '.png', '.webp'}
+    template_extensions = {'.canvas', '.glb', '.md', '.mp3', '.png', '.wav', '.webp'}
     if (not isinstance(template_assets, list) or len(template_assets) > 64
             or any(not isinstance(asset, dict) for asset in template_assets)):
         raise ValueError('模板工程的资源清单无效。')

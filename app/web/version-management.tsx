@@ -8,7 +8,7 @@ import type { MenuPosition } from './asset-context-menu.tsx';
 import { Icon, ToolPopover } from './workspace-chrome.tsx';
 import './version-folders.css';
 
-import { statusLabels, xml } from './repository-status.ts';
+import { readSvnRevisionFiles, statusLabels, xml } from './repository-status.ts';
 import type { Change, Command, Provider, RepositoryStatus } from './repository-status.ts';
 type Revision = { id:string; title:string; author:string; date:string };
 function revisions(provider: Provider, output: string): Revision[] {
@@ -24,11 +24,7 @@ function revisions(provider: Provider, output: string): Revision[] {
 async function revisionFiles(provider: Provider, run: Command, id: string): Promise<Change[]> {
   const {output} = await run('revisionFiles',id);
   if (provider === 'svn') {
-    const root = decodeURI((await run('repositoryPath')).output.trim().slice(1)).replace(/\/$/, '') + '/';
-    return Array.from(xml(output).querySelectorAll('path')).flatMap(entry => {
-      const full = entry.textContent || '';
-      return full.startsWith(root) && full !== root ? [{path:full.slice(root.length), repoPath:full.slice(1), flag:entry.getAttribute('action') || 'M'}] : [];
-    });
+    return readSvnRevisionFiles(output, (await run('repositoryPath')).output);
   }
   const fields = output.split('\0');
   const files = new Map<string,Change>();
@@ -40,7 +36,7 @@ const gitOps = [['update','拉取更新'],['push','推送提交'],['publish','�
   ['origin','添加远端 origin','仓库 URL'],['branch','创建并切换分支','新分支名称'],['undoRevision','回退提交','提交哈希']];
 const svnOps = [['update','更新工作副本'],['branch','从工作副本创建分支','新分支名称'],['undoRevision','反向合并修订','修订号']];
 
-type Props = { project:Project; editable:boolean; configure?():void; create?():void; changed():Promise<unknown>; visible:boolean; status:RepositoryStatus; locate(path:string):void };
+type Props = { project:Project; editable:boolean; desktopPresentation?:boolean; hosted?:boolean; configure?():void; create?():void; changed():Promise<unknown>; visible:boolean; status:RepositoryStatus; locate(path:string):void };
 
 function BranchChoices({ run, current, select, create }: {
   run:Command; current?:string; select(name:string):void; create():void;
@@ -62,7 +58,7 @@ function BranchChoices({ run, current, select, create }: {
   </div>;
 }
 
-function Repository({project,provider,visible,status,changed,locate}:Props & {provider:Provider}) {
+function Repository({project,provider,visible,status,changed,locate,hosted}:Props & {provider:Provider}) {
   const local = project.location?.host.kind === 'local';
   const {run,rows:files,error:statusError}=status;
   const rows=files ?? [];
@@ -85,6 +81,7 @@ function Repository({project,provider,visible,status,changed,locate}:Props & {pr
   const ops = provider === 'git' ? gitOps : svnOps;
   const [op,setOp] = useState('');
   const [param,setParam] = useState('');
+  const [remoteCredentials,setRemoteCredentials] = useState({ username: '', token: '', hasToken: false, clearToken: false });
   const operation = ops.find(row=>row[0]===op);
   const hint = operation?.[2];
 
@@ -133,11 +130,27 @@ function Repository({project,provider,visible,status,changed,locate}:Props & {pr
         setResult(response.output.trim() || uiText('操作已完成。'));
       }
       setOp(''); setParam('');
+      if (action === 'origin') setRemoteCredentials({ username: '', token: '', hasToken: false, clearToken: false });
       if (action==='commit' || action==='commitSelected') {setMessage(''); check([]);}
       sequence.current++; setPreview(undefined);
       if (['discard','update','branch','switch','undoRevision'].includes(action)) await changed();
     } catch (cause) { setError(describeError(cause)); }
     finally {lock.current=false; setBusy(false); status.refresh(); refresh(n=>n+1);}
+  }
+  async function openOperation(key: string, parameter?: string) {
+    if (key === 'origin' && hosted) {
+      try {
+        const { output } = await run('originInfo');
+        const { url, username, hasToken } = JSON.parse(output);
+        setParam(url);
+        setRemoteCredentials({ username, hasToken, token: '', clearToken: false });
+        setOp(key);
+      } catch (cause) { setError(describeError(cause)); }
+      return;
+    }
+    setParam(key === 'undoRevision' ? revision : '');
+    setOp(parameter ? key : '');
+    if (!parameter) void execute(key);
   }
   async function show(file:Change, id?:string) {
     const seq=++sequence.current;
@@ -176,13 +189,27 @@ function Repository({project,provider,visible,status,changed,locate}:Props & {pr
       <button type="button" className="plain-icon" aria-label={uiText('刷新状态')} title={uiText('刷新状态')} onClick={()=>{status.refresh();refresh(n=>n+1);}}><Icon name="refresh"/></button>
       <ToolPopover label="" title={uiText('更多 Git 操作')} tooltip={uiText('更多 Git 操作')} icon="dots" menuWidth={200}>{close=><>
         {gitOps.filter(([key])=>key!=='branch').map(([key,label,parameter])=><button type="button" key={key} disabled={busy}
-          onClick={()=>{close();setParam(key==='undoRevision'?revision:'');setOp(parameter?key:'');if(!parameter)void execute(key);}}>
-          <Icon name={key==='update'?'download':key==='origin'?'link':key==='undoRevision'?'undo':'upload'}/>{uiText(label)}{parameter && '…'}
+          onClick={()=>{close();void openOperation(key,parameter);}}>
+          <Icon name={key==='update'?'download':key==='origin'?'link':key==='undoRevision'?'undo':'upload'}/>{uiText(hosted && key === 'origin' ? '配置远端 origin' : label)}{parameter && '…'}
         </button>)}
       </>}</ToolPopover>
     </div>}
-    {provider==='git' && hint && <form className="sc-command" onSubmit={e=>{e.preventDefault();if(param.trim())void execute(op,param.trim());}}>
-      <label>{uiText(operation![1])}<input key={op} autoFocus required placeholder={uiText(hint)} value={param} disabled={busy} onChange={e=>setParam(e.target.value)} /></label>
+    {provider==='git' && hint && <form className="sc-command" onSubmit={e=>{
+      e.preventDefault();
+      if (!param.trim()) return;
+      const { username, token, clearToken } = remoteCredentials;
+      void execute(op, hosted && op === 'origin' ? JSON.stringify({ url: param.trim(), username, token, clearToken }) : param.trim());
+    }}>
+      <label>{uiText(hosted && op === 'origin' ? '配置远端 origin' : operation![1])}<input key={op} autoFocus required placeholder={uiText(hint)} value={param} disabled={busy} onChange={e=>setParam(e.target.value)} /></label>
+      {hosted && op === 'origin' && !param.startsWith('ssh:') && <>
+        <label>{uiText('远端用户名（可选）')}<input autoComplete="off" value={remoteCredentials.username} disabled={busy} maxLength={128}
+          onChange={e => setRemoteCredentials(value => ({ ...value, username: e.target.value }))} /></label>
+        <label>{uiText('访问令牌（可选）')}<input type="password" autoComplete="new-password" value={remoteCredentials.token} maxLength={4096}
+          placeholder={remoteCredentials.hasToken ? uiText('留空保留已保存的令牌') : undefined} disabled={busy || remoteCredentials.clearToken}
+          onChange={e => setRemoteCredentials(value => ({ ...value, token: e.target.value }))} /></label>
+        {remoteCredentials.hasToken && <label className="sc-clear-credential"><input type="checkbox" checked={remoteCredentials.clearToken} disabled={busy}
+          onChange={e => setRemoteCredentials(value => ({ ...value, clearToken: e.target.checked }))} />{uiText('清除已保存的令牌')}</label>}
+      </>}
       <button disabled={busy || !param.trim()}>{uiText('执行')}</button>
       <button type="button" disabled={busy} onClick={()=>setOp('')}>{uiText('取消')}</button>
     </form>}
@@ -225,12 +252,14 @@ function Repository({project,provider,visible,status,changed,locate}:Props & {pr
   </>;
 }
 export function VersionManagement(props:Props) {
-  const {project,editable,configure,create}=props;
+  const {project,editable,desktopPresentation,hosted,configure,create}=props;
   const location=project.location, svnUrl=location?.svnUrl;
   const {provider,repository,error,run,refresh}=props.status;
   const [initializing,setInitializing]=useState(false);
   const [initError,setInitError]=useState('');
   const localBrowser=location?.host.kind==='local' && !desktop?.projectDirectories;
+  const readOnlySetup=desktopPresentation && !editable;
+  const canSetUpRepository=(location || hosted) && !localBrowser && editable && (repository==='none' || repository==='unbound-svn');
   async function initialize() {
     if (initializing) return;
     setInitializing(true); setInitError('');
@@ -239,21 +268,24 @@ export function VersionManagement(props:Props) {
     finally {setInitializing(false);}
   }
   let content;
-  if (localBrowser) content=<p>{uiText('请在绑定此目录的桌面客户端中管理工作副本。')}</p>;
-  else if (!location) content=<section className="svn-empty"><Icon name="folder"/><p>{uiText('新建目录工程时可以连接版本管理。')}</p>
-    {create && <button onClick={create}>{uiText('新建目录工程')}</button>}</section>;
-  else if (!editable) content=<p>{uiText('当前工程处于只读状态。')}</p>;
-  else if (repository==='none' || repository==='unbound-svn') content=<section className="svn-empty">
-    <Icon name="branch"/><p>{uiText(repository==='none'?'此工程尚未启用版本管理。':'此目录是 SVN 工作副本，请连接对应仓库。')}</p>
+  if (readOnlySetup || canSetUpRepository) content=<section className="svn-empty">
+    <Icon name="branch"/><p>{uiText(repository==='unbound-svn'
+      ? '此目录是 SVN 工作副本，请连接对应仓库。' : '此工程尚未启用版本管理。')}</p>
     <div className="sc-setup-actions">
-      {repository==='none' && <button type="button" disabled={initializing} onClick={()=>void initialize()}>{uiText('初始化 Git 仓库')}</button>}
-      {configure && <button type="button" disabled={initializing} onClick={configure}>{uiText('连接 SVN')}</button>}
+      {(readOnlySetup || repository==='none') && <button type="button" disabled={readOnlySetup || initializing}
+        onClick={editable ? () => void initialize() : undefined}>{uiText('初始化 Git 仓库')}</button>}
+      {(readOnlySetup || configure) && <button type="button" disabled={readOnlySetup || initializing}
+        onClick={editable ? configure : undefined}>{uiText('连接 SVN')}</button>}
     </div>
     {initError && <p role="alert" className="error">{initError}</p>}
   </section>;
+  else if (localBrowser) content=<p>{uiText('请在绑定此目录的桌面客户端中管理工作副本。')}</p>;
+  else if (!location && !hosted) content=<section className="svn-empty"><Icon name="folder"/><p>{uiText('新建目录工程时可以连接版本管理。')}</p>
+    {create && <button onClick={create}>{uiText('新建目录工程')}</button>}</section>;
+  else if (!editable) content=<p>{uiText('当前工程处于只读状态。')}</p>;
   else if (!repository && !svnUrl) content=error ? <section className="svn-empty"><p role="alert">{error}</p>
     <button onClick={refresh}>{uiText('重试')}</button></section> : <p>{uiText('正在读取工作副本…')}</p>;
-  else content=<Repository key={project.id+provider} {...props} provider={provider}/>;
+  else content=<Repository key={project.id+provider} {...props} hosted={hosted && !location} provider={provider}/>;
   return <div className="svn-page"><header><div><small>{project.name}</small><h2>{uiText('版本管理')}</h2></div>
     {(svnUrl || repository==='git') && <div className="sc-provider"><span>{svnUrl?'SVN':'Git'}</span>
       {svnUrl && configure && <button className="plain-icon" aria-label={uiText('连接设置')} title={uiText('连接设置')} onClick={configure}><Icon name="settings"/></button>}</div>}

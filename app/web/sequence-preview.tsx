@@ -28,8 +28,9 @@ export function SequenceControls({ frames, counts, fps, frame, playing, setPlayi
   </div>;
 }
 
-export function AsepritePreview({ version, backdrop, onBackdrop, close, annotationActions }: {
+export function AsepritePreview({ version, backdrop, onBackdrop, close, annotationActions, desktopPresentation }: {
   version: Version; backdrop: ImageBackground; onBackdrop(next: ImageBackground): void; close(): void; annotationActions?: AnnotationActions;
+  desktopPresentation?: boolean;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const displayed = useRef<HTMLImageElement>(null);
@@ -55,7 +56,8 @@ export function AsepritePreview({ version, backdrop, onBackdrop, close, annotati
       <button className="plain-icon" type="button" aria-label={uiText("关闭序列帧预览")} onClick={() => dialog.current?.close()}><Icon name="close" /></button>
     </header>
     <div className={`preview-canvas sequence-stage ${backdrop}`} data-annotation-viewport="image">
-      <div className="model-viewport-actions"><AnnotationButton actions={annotationActions} disabled={loaded !== frame || !durations.length || !!error} capture={() => captureWholeImage(
+      <div className="model-viewport-actions"><AnnotationButton actions={annotationActions} showUnavailable={desktopPresentation}
+        disabled={loaded !== frame || !durations.length || !!error} capture={() => captureWholeImage(
         displayed.current!.src, version.filename + ' · V' + version.ordinal + ' · ' + uiText('第 {0} 帧', `${frame + 1}/${durations.length}`))} /></div>
       {error ? <p className="error" role="alert">{uiText(error)}</p> : <div className="sequence-frame" style={{
         '--frame-aspect': version.width / version.height, '--frame-count': 1, '--frame-index': 0,

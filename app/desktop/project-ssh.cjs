@@ -47,11 +47,13 @@ function sshArguments(target) {
   return args;
 }
 
-function runWorker(target, input, native, outputLimit, timeout, file, unlimitedAssets) {
+function runWorker(target, input, native, outputLimit, timeout, file, unlimitedAssets, transport) {
   const mode = unlimitedAssets ? ['unlimited-assets'] : [];
-  const args = [...sshArguments(target), [remoteCommand, ...mode].join(' ')];
+  const args = [...(transport?.args ?? sshArguments(target)), [remoteCommand, ...mode].join(' ')];
   return new Promise((resolve, reject) => {
-    const process = spawn(native ? 'python3' : 'ssh', native ? ['-c', bootstrap, ...mode] : args, { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    const process = spawn(native ? 'python3' : 'ssh', native ? ['-c', bootstrap, ...mode] : args, {
+      windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], env: transport?.env,
+    });
     const chunks = [];
     const hash = file && createHash('sha256');
     let binary = false;
@@ -98,7 +100,7 @@ function runWorker(target, input, native, outputLimit, timeout, file, unlimitedA
     process.once('close', code => {
       clearTimeout(timer);
       if (failure) return reject(failure);
-      if (code !== 0) return reject(new Error('SSH 连接失败。' + (stderr.trim() ? '\n' + stderr.trim() : '')));
+      if (code !== 0) return reject(new Error('SSH 连接失败。' + (!transport && stderr.trim() ? '\n' + stderr.trim() : '')));
       try {
         if (binary) {
           if (hash.digest('hex') !== file.sha256 || (file.range && file.range.end >= fileBytes)) {
@@ -119,7 +121,7 @@ function runWorker(target, input, native, outputLimit, timeout, file, unlimitedA
   });
 }
 
-async function sshOperation(destination, operation, payload = {}, native = false, range, unlimitedAssets = false) {
+async function sshOperation(destination, operation, payload = {}, native = false, range, unlimitedAssets = false, transport) {
   if (!operations.has(operation) || !payload || typeof payload !== 'object') throw new Error('远程操作无效。');
   const target = parseSshDestination(destination);
   const data = { ...payload };
@@ -130,16 +132,17 @@ async function sshOperation(destination, operation, payload = {}, native = false
   const input = JSON.stringify({ operation, payload: data, extensions });
   const svnCommand = operation === 'vcs' && data.provider === 'svn' && Array.isArray(data.args) ? data.args[0] : undefined;
   const selectedCommit = svnCommand === 'commitSelected';
+  const bulkFiles = operation === 'createFiles' || (operation === 'prepare' && data.templateSeed !== undefined);
   const limit = unlimitedAssets && ['createFiles', 'write', 'save'].includes(operation) ? Infinity
-    : operation === 'createFiles' ? 128 * 1024 * 1024 : ['write', 'save'].includes(operation) ? maxEncoded + 8_192
+    : bulkFiles ? 128 * 1024 * 1024 : ['write', 'save'].includes(operation) ? maxEncoded + 8_192
     : selectedCommit ? maxSvnCommitBytes + 8_192 : 8_192;
-  if ((selectedCommit ? Buffer.byteLength(input) : input.length) > limit) throw new Error('远程操作数据过多。');
+  if ((bulkFiles || selectedCommit ? Buffer.byteLength(input) : input.length) > limit) throw new Error('远程操作数据过多。');
   const svnStatus = svnCommand === 'agentStatus' || svnCommand === 'status' && data.args.includes('--xml');
   const gitStatus = operation === 'vcs' && data.provider === 'git' && data.args?.[0] === 'fileStatus';
   const file = operation === 'read' || operation === 'revision' ? { sha256: data.sha256, range } : undefined;
   const outputLimit = file ? (unlimitedAssets ? Infinity : maxBytes + 1) : (gitStatus ? 96 : svnStatus ? 48 : 16) * 1024 * 1024;
   const timeout = selectedCommit ? 15 * 60_000 : operation === 'prepare' || operation === 'svn' ? 135_000 : 45_000;
-  const result = await runWorker(target, input, native, outputLimit, timeout, file, unlimitedAssets);
+  const result = await runWorker(target, input, native, outputLimit, timeout, file, unlimitedAssets, transport);
   if (operation !== 'write') return result;
 }
 

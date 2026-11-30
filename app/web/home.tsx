@@ -8,7 +8,7 @@ import realisticInterior from './home-art/realistic-interior.webp';
 import cartoonMatch from './home-art/cartoon-match.webp';
 import './home.css';
 
-const templates = [
+export const homeTemplates = [
   {
     id: 'pixel-farm',
     title: '像素农场',
@@ -32,7 +32,12 @@ const templates = [
   },
 ] as const;
 
-export function HomeScreen({ create, createTemplate }: { create?: () => void; createTemplate?: (template: ProjectTemplate) => void }) {
+export function HomeScreen({ create, createTemplate, openTemplate, desktopPresentation }: {
+  create?: () => void;
+  createTemplate?: (template: ProjectTemplate) => void;
+  openTemplate?: (template: ProjectTemplate) => void;
+  desktopPresentation?: boolean;
+}) {
   const language = useLanguage();
   const [tutorial, setTutorial] = useState<string>();
   const heading = useRef<HTMLHeadingElement>(null);
@@ -59,13 +64,14 @@ export function HomeScreen({ create, createTemplate }: { create?: () => void; cr
           <div>
             <h1 ref={heading} tabIndex={-1}>{uiText('从模板开始创作')}</h1>
           </div>
-          {create && <button type="button" className="home-create" onClick={create}><Icon name="plus" />{uiText('新建工程')}</button>}
+          {(create || desktopPresentation) && <button type="button" className="home-create" disabled={!create}
+            title={!create ? uiText('请使用 Windows 客户端') : undefined} onClick={create}><Icon name="plus" />{uiText('新建工程')}</button>}
         </div>
         <section aria-labelledby="home-templates">
           <h2 id="home-templates">{uiText('模板工程')}</h2>
           <div className="home-grid">
-            {templates.map(example => <button key={example.id} type="button" className="home-example" aria-haspopup="dialog"
-              disabled={!createTemplate} onClick={() => createTemplate?.(example)}>
+            {homeTemplates.map(example => <button key={example.id} type="button" className="home-example" aria-haspopup={createTemplate ? 'dialog' : undefined}
+              disabled={!createTemplate && !openTemplate} onClick={() => (openTemplate ?? createTemplate)?.(example)}>
               <img src={example.cover} alt="" width="1280" height="740" />
               <span className="home-example-label">
                 <span><strong>{uiText(example.title)}</strong><small>{uiText(example.caption)}</small></span>

@@ -1,4 +1,5 @@
 import { unlimitedAssetBytes } from './asset-size-policy.ts';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { createRequire } from 'node:module';
 import { readdir } from 'node:fs/promises';
 import type { ProjectLocation } from '../shared/contracts.ts';
@@ -19,8 +20,16 @@ const { localDirectory } = createRequire(import.meta.url)('../desktop/version-fo
   localDirectory: (root: string, parts: string[]) => Promise<string>;
 };
 
+export type HostDirectoryTransport = (location: ProjectLocation, operation: string, payload: Record<string, unknown>, range?: FileByteRange) => Promise<unknown>;
+const hostTransport = new AsyncLocalStorage<HostDirectoryTransport>();
+export function withHostDirectoryTransport<T>(transport: HostDirectoryTransport, work: () => T): T {
+  return hostTransport.run(transport, work);
+}
+
 export async function hostDirectoryOperation<T>(location: ProjectLocation, operation: string, payload: Record<string, unknown> = {}, range?: FileByteRange): Promise<T> {
   if (location.host.kind !== 'ssh') throw new AppError(400, '请选择 SSH 主机工程。');
+  const transport = hostTransport.getStore();
+  if (transport) return await transport(location, operation, payload, range) as T;
   const destination = location.host.destination;
   const native = (process.env.GAMESPARKER_NATIVE_AGENT_HOSTS ?? '').split(',').some(alias => alias.trim() === destination);
   try {

@@ -120,6 +120,35 @@ CREATE INDEX IF NOT EXISTS versions_by_agent_run ON asset_versions((provenance->
 -- Identical bytes can represent different file types, e.g. a Markdown code sample and a whiteboard.
 ALTER TABLE asset_versions ADD COLUMN IF NOT EXISTS mime text;
 
+CREATE TABLE IF NOT EXISTS studio_projects (
+  project_id uuid PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
+  template_id text NOT NULL CHECK (template_id IN ('pixel-farm', 'realistic-interior', 'cartoon-match')),
+  initial_name text NOT NULL,
+  template_default boolean NOT NULL DEFAULT false,
+  entry_asset_id uuid REFERENCES assets(id) ON DELETE SET NULL
+);
+ALTER TABLE studio_projects ADD COLUMN IF NOT EXISTS ssh_creation_fingerprint text;
+
+CREATE TABLE IF NOT EXISTS studio_starter_catalogs (
+  login text PRIMARY KEY
+);
+
+CREATE TABLE IF NOT EXISTS studio_ssh_hosts (
+  login text NOT NULL,
+  destination text NOT NULL,
+  name text NOT NULL,
+  host_key text NOT NULL,
+  PRIMARY KEY (login, destination)
+);
+
+CREATE TABLE IF NOT EXISTS studio_git_state (
+  project_id uuid PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
+  repository text,
+  origin text,
+  username text,
+  token text
+);
+
 CREATE TABLE IF NOT EXISTS model_previews (
   version_id uuid PRIMARY KEY REFERENCES asset_versions(id) ON DELETE CASCADE,
   views bytea[] NOT NULL CHECK (cardinality(views) BETWEEN 1 AND 4)

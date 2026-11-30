@@ -8,7 +8,7 @@ import { listTags } from './library.ts';
 import { chargeTrialModel } from './trial-budget.ts';
 import { imageMimes } from '../shared/media.ts';
 
-export type ClassifyTags = (location: ProjectLocation | null, image: Buffer, labels: string[], signal: AbortSignal) => Promise<number[]>;
+export type ClassifyTags = (location: ProjectLocation | null, image: Buffer, labels: string[], signal: AbortSignal, projectId: string) => Promise<number[]>;
 
 interface TagJob { location: ProjectLocation | null; versionId: string; assetId: string; projectId: string; sha256: string; revision: number; expiresAt: Date | null }
 
@@ -31,7 +31,7 @@ export async function runTagJob(pool: pg.Pool, files: FileObjects, classify: Cla
       if (files.trial) await chargeTrialModel(pool, job.projectId, 'tag');
       const jobSignal = job.expiresAt
         ? AbortSignal.any([signal, AbortSignal.timeout(Math.max(0, Math.min(60_000, job.expiresAt.getTime() - Date.now())))]) : signal;
-      const indices = await classify(job.location, image, tags.map(tag => `${tag.group}／${tag.name}`), jobSignal);
+      const indices = await classify(job.location, image, tags.map(tag => `${tag.group}／${tag.name}`), jobSignal, job.projectId);
       matches = [...new Set(indices)].filter(i => Number.isInteger(i) && i >= 0 && i < tags.length).map(i => tags[i]);
     }
     await transaction(pool, async db => {

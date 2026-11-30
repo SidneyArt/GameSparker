@@ -143,6 +143,7 @@ test('pixel-farm and cartoon-match templates default to iPhone 18 Pro Max landsc
   assert.equal(match?.rotated, undefined);
 
   assert.equal(templatePreviewViewport('realistic-interior'), undefined);
+  assert.deepEqual(templatePreviewViewport('pixel-farm', 'portrait')?.size, { width: 440, height: 956 });
   assert.deepEqual(inferTemplatePreviewViewport(['index.html', '素材/农具与界面图集.png']), farm);
   assert.deepEqual(inferTemplatePreviewViewport(['index.html', '素材/糖果UI图集.png']), match);
   assert.equal(inferTemplatePreviewViewport(['index.html', 'models/浅木柜.glb']), undefined);

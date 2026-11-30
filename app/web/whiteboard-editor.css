@@ -208,7 +208,8 @@
   z-index: 2; width: max-content; max-width: calc(100% - 24px);
   flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin;
 }
-.wb-main-tools > * { flex: none; }
+.wb-main-tools > *, .wb-creation-tools > * { flex: none; }
+.wb-creation-tools { display: contents; }
 .wb-side-tools {
   position: absolute;
   right: 12px;

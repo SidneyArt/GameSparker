@@ -25,18 +25,21 @@ function command(location) {
     binary: path.join(system, 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
     args: ['-NoLogo'], cwd: directory, label: 'PowerShell',
   };
-  if (host.kind !== 'ssh' || (directory !== null &&
-      (typeof directory !== 'string' || directory.length > 2048 || !directory.startsWith('/') || /\p{Cc}/u.test(directory)))) {
-    throw new Error('远程工程目录无效。');
-  }
+  if (host.kind !== 'ssh') throw new Error('远程工程目录无效。');
   const target = parseSshDestination(host.destination);
   const args = ['-tt', '-o', 'ConnectTimeout=10', '-o', 'StrictHostKeyChecking=yes', '-o', 'ForwardAgent=no',
     '-o', 'ClearAllForwardings=yes', '-o', 'PermitLocalCommand=no', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=2'];
   if (target.user) args.push('-l', target.user);
   if (target.port !== undefined) args.push('-p', String(target.port));
-  const enter = directory === null ? '' : "cd '" + directory.replaceAll("'", "'\"'\"'") + "' && ";
-  args.push('--', target.host, enter + 'exec "${SHELL:-/bin/sh}" -i');
+  args.push('--', target.host, sshShellCommand(directory));
   return { binary: path.join(system, 'OpenSSH', 'ssh.exe'), args, label: target.normalized };
+}
+
+function sshShellCommand(directory) {
+  if (directory !== null && (typeof directory !== 'string' || directory.length > 2048 ||
+    !directory.startsWith('/') || /\p{Cc}/u.test(directory))) throw new Error('远程工程目录无效。');
+  const enter = directory === null ? '' : "cd '" + directory.replaceAll("'", "'\"'\"'") + "' && ";
+  return enter + 'exec "${SHELL:-/bin/sh}" -i';
 }
 
 function registerProjectTerminals({ ipcMain, window, fromWorkspace, locationFor }) {
@@ -155,4 +158,4 @@ function registerProjectTerminals({ ipcMain, window, fromWorkspace, locationFor 
   return { focused: () => focused !== undefined };
 }
 
-module.exports = { registerProjectTerminals, sshTerminalLocation };
+module.exports = { registerProjectTerminals, sshTerminalLocation, sshShellCommand };

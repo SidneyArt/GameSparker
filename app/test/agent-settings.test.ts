@@ -10,9 +10,37 @@ import { AgentStage } from '../server/agent-stage.ts';
 import { CodexRuntime } from '../server/codex-runtime.ts';
 import { readConfig } from '../server/config.ts';
 import { hostModelSettings } from '../server/host-model-settings.ts';
+import { classify } from '../server/model.ts';
 import { forkPiTranscript, runPi } from '../server/pi.ts';
 
 const testConfig = { DATABASE_URL: 'postgresql://localhost/test' };
+
+test('automatic tagging retries a vision response truncated by reasoning', async t => {
+  const limits: number[] = [];
+  const endpoint = createServer(async (request, reply) => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of request) chunks.push(chunk);
+    const input = JSON.parse(Buffer.concat(chunks).toString());
+    limits.push(input.max_tokens);
+    const first = limits.length === 1;
+    if (!first) {
+      assert.deepEqual(input.response_format, { type: 'json_object' });
+      assert.equal(input.reasoning_effort, 'none');
+    }
+    reply.setHeader('Content-Type', 'application/json');
+    reply.end(JSON.stringify({ choices: [{ finish_reason: first ? 'length' : 'stop',
+      message: { content: first ? null : '{"matches":[2]}' } }] }));
+  });
+  endpoint.listen(0, '127.0.0.1');
+  await once(endpoint, 'listening');
+  t.after(() => new Promise<void>(resolve => endpoint.close(() => resolve())));
+  const address = endpoint.address();
+  assert(address && typeof address !== 'string');
+  const labels = await classify({ url: `http://127.0.0.1:${address.port}`, model: 'fixture-vision', context: 4096 },
+    Buffer.from('fixture image'), ['farm', 'pond'], item => item, AbortSignal.timeout(3000));
+  assert.deepEqual(labels, ['pond']);
+  assert.deepEqual(limits, [192, 768]);
+});
 
 test('agent scan detects installed programs without enabling or running them', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'gamesparker-agent-scan-'));

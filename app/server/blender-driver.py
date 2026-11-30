@@ -89,6 +89,11 @@ def import_file(file):
         for text in bpy.data.texts:
             text.use_module = False
         return
+    if bpy.app.version[:2] == (3, 4) and (guess or suffix) in (".glb", ".gltf"):
+        # The glTF add-on shipped with Blender 3.4 still uses this pre-NumPy-1.24 alias.
+        import numpy
+        if "bool" not in vars(numpy):
+            numpy.bool = bool
     importers = installed_importers()
     candidates = [op for extensions, op in importers if guess in extensions or suffix in extensions]
     if not candidates:

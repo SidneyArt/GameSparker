@@ -115,6 +115,21 @@
 .browser-rotate-viewport .icon { width: 14px; height: 14px; }
 .browser-viewport { display: grid; place-items: stretch; flex: 1; min-height: 0; min-width: 0; overflow: hidden; }
 .browser-viewport[data-device='true'] { place-items: center; }
+.studio-preview-tools {
+  display: flex; flex: 0 0 min(35%, 300px); min-height: 90px; min-width: 0; flex-direction: column;
+  border-top: 1px solid var(--line); background: var(--panel); color: var(--text);
+}
+.studio-preview-tools header { display: flex; justify-content: space-between; flex-wrap: wrap; align-items: center; border-bottom: 1px solid var(--line); }
+.studio-preview-tools header [aria-pressed='true'] { box-shadow: inset 0 -2px var(--selection-accent); }
+.studio-preview-diagnostics { min-height: 0; overflow: auto; }
+.studio-preview-diagnostics ul { padding: 0; margin: 0; list-style: none; }
+.studio-preview-diagnostics li {
+  display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; padding: 4px 8px; border-bottom: 1px solid var(--line);
+}
+.studio-diagnostic-kind, .studio-preview-diagnostics small { color: var(--muted); font-size: .85em; }
+.studio-preview-diagnostics [data-kind='error'] .studio-diagnostic-kind, .studio-preview-diagnostics [data-kind='blocked'] .studio-diagnostic-kind { color: var(--danger, #d25c5c); }
+.studio-preview-diagnostics code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.studio-preview-diagnostics p { margin: 8px; color: var(--muted); }
 .browser-preview-frame { display: grid; min-width: 0; min-height: 0; }
 .browser-preview-frame[data-device-frame] {
   --device-metal-light: #555965;
@@ -202,6 +217,8 @@
 }
 .browser-viewport[data-device='true'] .browser-surface { box-shadow: 0 0 0 1px var(--line); }
 .browser-surface iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; transform-origin: top left; background: white; }
+.browser-surface iframe[data-loading='true'] { visibility: hidden; }
+.browser-frame-loading { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); }
 .html-browser > iframe { flex: 1; width: 100%; min-height: 0; border: 0; background: white; }
 .html-browser-empty { margin: auto; padding: 20px; text-align: center; color: var(--muted); }
 .html-browser-empty > .icon { display: block; margin: 0 auto 12px; width: 28px; height: 28px; }
@@ -243,6 +260,19 @@
   .workspace .html-browser-toolbar .tool-trigger:has(> .chevron) { width: 25px; min-width: 25px; }
   .html-browser-toolbar .tool-trigger > .chevron, .browser-address > .icon { display: none; }
   .browser-address { min-width: 62px; gap: 2px; padding-inline-start: 5px; }
+}
+@container (max-width: 300px) {
+  .html-browser-toolbar {
+    --toolbar-icon-size: 30px;
+    --control-height: 32px;
+    display: grid; grid-template-columns: auto minmax(0, 1fr);
+    height: auto; padding-block: 2px; overflow: visible;
+  }
+  .workspace .html-browser-toolbar :is(.plain-icon, .tool-trigger),
+  .workspace .html-browser-toolbar .tool-trigger:has(> .chevron) {
+    width: var(--toolbar-icon-size); min-width: var(--toolbar-icon-size);
+  }
+  .html-browser-tools { grid-column: 1 / -1; justify-self: end; }
 }
 .agent-game-card {
   display: grid; gap: 8px; padding: 12px; margin-top: 8px;

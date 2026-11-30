@@ -5,7 +5,7 @@ import { desktop } from './desktop.ts';
 import { uiText } from './language.ts';
 import { Icon } from './workspace-chrome.tsx';
 
-export function useBlenderHostSettings(hostId: string, changed: () => void, onSaving: (value: boolean) => void) {
+export function useBlenderHostSettings(hostId: string, changed: () => void, onSaving: (value: boolean) => void, hosted = false) {
   const url = '/hosts/' + encodeURIComponent(hostId) + '/agent-settings/blender';
   const [settings, setSettings] = useState<Settings>();
   const [detection, setDetection] = useState<Settings>();
@@ -13,7 +13,7 @@ export function useBlenderHostSettings(hostId: string, changed: () => void, onSa
   const [action, setAction] = useState<'check' | 'save'>();
   const [revision, retry] = useState(0);
   const pending = useRef(false);
-  const unavailable = hostId === 'local' && !desktop?.agent;
+  const unavailable = !hosted && hostId === 'local' && !desktop?.agent;
 
   useEffect(() => {
     if (unavailable) return;
@@ -33,8 +33,8 @@ export function useBlenderHostSettings(hostId: string, changed: () => void, onSa
     setError('');
     onSaving(true);
     try {
-      const updated = await api<Settings>(url + (check ? '/check' : ''), json(check ? 'POST' : 'PUT',
-        check ? { executable: executable.trim() } : { enabled, executable: executable.trim() }));
+      const values = hosted ? {} : { executable: executable.trim() };
+      const updated = await api<Settings>(url + (check ? '/check' : ''), json(check ? 'POST' : 'PUT', check ? values : { enabled, ...values }));
       if (check) setDetection(updated);
       else { setSettings(updated); changed(); }
     } catch (cause) {
@@ -47,7 +47,7 @@ export function useBlenderHostSettings(hostId: string, changed: () => void, onSa
   }
 
   return {
-    settings, detection, action, error, unavailable, save,
+    settings, detection, action, error, unavailable, hosted, save,
     clearFeedback() { setDetection(undefined); setError(''); },
     retry() { retry(n => n + 1); },
   };
@@ -57,25 +57,25 @@ type HostSettings = ReturnType<typeof useBlenderHostSettings>;
 
 export function BlenderSettings({ host }: { host: HostSettings }) {
   const [draft, setDraft] = useState<string>();
-  const { settings, detection, action, error, unavailable, save, retry, clearFeedback } = host;
+  const { settings, detection, action, error, unavailable, hosted, save, retry, clearFeedback } = host;
   const executable = draft ?? settings?.executable ?? '';
   const dirty = executable.trim() !== settings?.executable;
   const result = detection ?? (!dirty ? settings : undefined);
 
   return <div className="settings-group plugin-host-settings">
-    {unavailable ? <small>{uiText('请在 Game Sparker Windows 客户端中配置本机 Blender。')}</small> : settings ? <>
-      <label className="field">{uiText('可执行文件路径')}
+    {unavailable ? <small>{uiText(hosted ? '托管工作区未配置 Blender 执行环境。' : '请在 Game Sparker Windows 客户端中配置本机 Blender。')}</small> : settings ? <>
+      {!hosted && <label className="field">{uiText('可执行文件路径')}
         <input spellCheck={false} autoComplete="off" value={executable} disabled={Boolean(action)} maxLength={4096}
           placeholder={uiText('自动查找已安装的 Blender')} onChange={event => {
             setDraft(event.target.value);
             clearFeedback();
           }} />
-      </label>
+      </label>}
       <div className="plugin-host-actions">
         <button type="button" disabled={Boolean(action)} onClick={() => void save(settings.enabled, executable, true)}>
           <Icon name="refresh" />{uiText('检测 Blender')}
         </button>
-        <button type="button" disabled={Boolean(action) || !dirty} onClick={() => void save(settings.enabled, executable)}>{uiText('保存路径')}</button>
+        {!hosted && <button type="button" disabled={Boolean(action) || !dirty} onClick={() => void save(settings.enabled, executable)}>{uiText('保存路径')}</button>}
       </div>
       <div className="plugin-host-status" role="status">
         {action ? uiText(action === 'check' ? '正在检测…' : '正在保存…') : !error && result &&

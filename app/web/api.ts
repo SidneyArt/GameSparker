@@ -14,6 +14,11 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
     init?.signal?.throwIfAborted();
     return result as T;
   }
+  if (path === '/bootstrap' && !desktop) {
+    const headers = new Headers(init?.headers);
+    headers.set('X-GameSparker-Workspace', '1');
+    init = { ...init, headers };
+  }
   return jsonResponse<T>(await fetch('/api' + path, init), init?.signal);
 }
 

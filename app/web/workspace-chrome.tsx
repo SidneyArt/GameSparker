@@ -136,7 +136,7 @@ function watchViewport(notify: () => void) {
 }
 export function useViewportWidth() { return useSyncExternalStore(watchViewport, () => window.innerWidth); }
 
-export function ToolPopover({ label, title, tooltip, triggerContent, icon, chevron = Boolean(label), selected, placement = 'below', menuWidth, cycle, onOpen, children }: {
+export function ToolPopover({ label, title, tooltip, triggerContent, icon, chevron = Boolean(label), selected, disabled, placement = 'below', menuWidth, cycle, onOpen, children }: {
   label: string;
   title?: string;
   tooltip?: string;
@@ -144,6 +144,7 @@ export function ToolPopover({ label, title, tooltip, triggerContent, icon, chevr
   icon?: IconName;
   chevron?: boolean;
   selected?: boolean;
+  disabled?: boolean;
   placement?: 'above' | 'below';
   menuWidth?: number;
   cycle?(direction: WheelDirection): void;
@@ -154,7 +155,7 @@ export function ToolPopover({ label, title, tooltip, triggerContent, icon, chevr
   const trigger = useRef<HTMLButtonElement>(null);
   const popup = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
-  useWheelSelect(trigger, popup, cycle);
+  useWheelSelect(trigger, popup, disabled ? undefined : cycle);
   useLayoutEffect(() => {
     const panel = popup.current;
     if (!open || !panel || placement === 'above') return;
@@ -162,8 +163,9 @@ export function ToolPopover({ label, title, tooltip, triggerContent, icon, chevr
     panel.style.top = Math.max(8, Math.min(top, innerHeight - panel.offsetHeight - 8)) + 'px';
   }, [open, placement]);
   return <div className="tool-popover">
-    <button ref={trigger} type="button" className="tool-trigger" aria-label={title} title={tooltip} aria-expanded={open} aria-controls={id}
-      data-active={selected || undefined} popoverTarget={id} onClick={event => {
+    <button ref={trigger} type="button" className="tool-trigger" aria-label={title} title={tooltip} disabled={disabled}
+      aria-expanded={!disabled && open} aria-controls={disabled ? undefined : id}
+      data-active={selected || undefined} popoverTarget={disabled ? undefined : id} onClick={disabled ? undefined : event => {
         const anchor = event.currentTarget.getBoundingClientRect();
         const panel = popup.current!;
         panel.style.left = Math.max(8, Math.min(anchor.left, innerWidth - (menuWidth ?? 232) - 8)) + 'px';
@@ -171,10 +173,10 @@ export function ToolPopover({ label, title, tooltip, triggerContent, icon, chevr
         else panel.style.top = Math.min(anchor.bottom + 5, innerHeight - 168) + 'px';
         if (!open) onOpen?.();
       }}>{triggerContent}{icon && <Icon name={icon} />}{label && <span className="truncate">{label}</span>}{chevron && <Icon name="down" className="chevron" />}</button>
-    <div popover="auto" id={id} ref={popup} className="tool-menu" style={menuWidth ? { width: `min(${menuWidth}px, calc(100vw - 16px))` } : undefined}
+    {!disabled && <div popover="auto" id={id} ref={popup} className="tool-menu" style={menuWidth ? { width: `min(${menuWidth}px, calc(100vw - 16px))` } : undefined}
       onToggle={event => setOpen(event.newState === 'open')}>
       {children(() => popup.current?.hidePopover(), open)}
-    </div>
+    </div>}
   </div>;
 }
 

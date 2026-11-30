@@ -10,11 +10,12 @@ import { batchTabMenu, opensTabMenu, tabMenuRequest, type TabMenuRequest } from 
 const labels: Record<string, string> = { agent: 'Agent', assets: '资产库', versions: '版本管理' };
 const icons: Record<string, IconName> = { agent: 'agent', assets: 'image', versions: 'branch' };
 const dragType = 'application/x-gamesparker-workspace-tab';
-export function WorkspaceTabs({ layout, side, compact, online, focus, select, move, split, dragging, onDragTab, create, createTerminal, close, reopen }: {
+export function WorkspaceTabs({ layout, side, compact, online, focus, select, move, split, dragging, onDragTab, create, createTerminal, close, reopen, desktopPresentation }: {
   layout: WorkspaceLayout; side: Side; compact: boolean; online: boolean;
   focus(side: Side): void; select(id: string): void; move(id: string, side: Side, before?: string): void;
   split?(id: string, side: Side): void; dragging: boolean; onDragTab(): void;
-  create(side: Side): void; createTerminal?(side: Side): void; close(ids: string[]): void; reopen(id: string, side: Side): void;
+  create?(side: Side): void; createTerminal?(side: Side): void; close(ids: string[]): void; reopen(id: string, side: Side): void;
+  desktopPresentation?: boolean;
 }) {
   const drag = useTabStripDrag(dragType, (id, before) => move(id, side, before));
   const { strip, insertion } = drag;
@@ -92,10 +93,10 @@ export function WorkspaceTabs({ layout, side, compact, online, focus, select, mo
               items={batchTabMenu(group.ids, id, close)} onClose={() => setMenu(current => current === menu ? undefined : current)} />}
           </div>;
         })}</div>
-        {(online || closed.length > 0) && <ToolPopover label="" title={name + uiText("添加标签")} icon="plus">{dismiss => <>
+        {(online && (create || createTerminal) || closed.length > 0) && <ToolPopover label="" title={name + uiText("添加标签")} icon="plus">{dismiss => <>
           {closed.map(id => <button key={id} onClick={() => { dismiss(); reopen(id, side); }}><Icon name={icons[id]} />{uiText(labels[id])}</button>)}
-          {online && <button onClick={() => { dismiss(); create(side); }}><Icon name="globe" />{uiText("新建浏览器页")}</button>}
-          {createTerminal && <button onClick={() => { dismiss(); createTerminal(side); }}><Icon name="terminal" />{uiText("新建终端")}</button>}
+          {online && create && <button onClick={() => { dismiss(); create(side); }}><Icon name="globe" />{uiText("新建浏览器页")}</button>}
+          {(createTerminal || desktopPresentation) && <button disabled={!createTerminal} onClick={() => { dismiss(); createTerminal?.(side); }}><Icon name="terminal" />{uiText("新建终端")}</button>}
         </>
         }</ToolPopover>}
         {insertion !== undefined && <i className="workspace-tab-insertion" aria-hidden="true" style={{ left: insertion }} />}

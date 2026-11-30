@@ -17,12 +17,13 @@ export function HostLogo({ host }: { host?: ProjectHostEntry }) {
   </span>;
 }
 
-export function HostLogoEditor({ host, save, label }: { host: ProjectHostEntry; save(value: HostAppearance): void; label?: string }) {
+export function HostLogoEditor({ host, save, label }: { host: ProjectHostEntry; save?(value: HostAppearance): void; label?: string }) {
   const file = useRef<HTMLInputElement>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const title = uiText('更换主机图标') + ' · ' + (host.host?.kind === 'local' ? uiText('本机') : host.name);
   async function upload(image: File, close: () => void) {
+    if (!save) return;
     setError(''); setBusy(true);
     try {
       if (image.size > 8 * 1024 * 1024) throw new Error();
@@ -40,8 +41,9 @@ export function HostLogoEditor({ host, save, label }: { host: ProjectHostEntry; 
     finally { setBusy(false); }
   }
   return <div className="host-logo-picker">
-    <ToolPopover title={title} tooltip={title} triggerContent={<HostLogo host={host} />} label={label ?? ''} chevron={false} onOpen={() => setError('')} menuWidth={196}>
-      {close => <>
+    <ToolPopover title={title} tooltip={save ? title : uiText('请使用 Windows 客户端')} disabled={!save}
+      triggerContent={<HostLogo host={host} />} label={label ?? ''} chevron={false} onOpen={() => setError('')} menuWidth={196}>
+      {close => save && <>
         <div className="host-logo-presets" role="group" aria-label={uiText('预设图标')}>
           {presets.map(([name, color]) => <button key={color} type="button" title={uiText(name)} aria-label={uiText(name)}
             aria-pressed={!host.appearance?.image && host.appearance?.color === color} disabled={busy}

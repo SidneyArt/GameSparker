@@ -13,7 +13,7 @@
   background: var(--panel); color: var(--text); white-space: nowrap; font-size: calc(var(--content-font-size) - 2px);
 }
 .workspace .semantic-toggle .icon { width: 13px; height: 13px; }
-.workspace .semantic-toggle:hover { background: color-mix(in srgb, var(--muted) 14%, var(--panel)); }
+.workspace .semantic-toggle:hover:enabled { background: color-mix(in srgb, var(--muted) 14%, var(--panel)); }
 .workspace .semantic-toggle[aria-pressed='true'] {
   background: color-mix(in srgb, var(--search-mode-accent) 12%, var(--panel));
 }

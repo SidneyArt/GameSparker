@@ -151,6 +151,7 @@ export interface BuiltinModelChoice {
 }
 
 export interface Capabilities {
+  studioSkills?: boolean;
   agentPermissions?: boolean;
   blender?: Capability;
   builtinModels?: BuiltinModelChoice[];

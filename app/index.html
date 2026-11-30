@@ -4,11 +4,12 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Game Sparker</title>
+    <link rel="icon" href="/desktop/gamesparker.ico" />
     <script src="/assets/startup-theme.js"></script>
     <link rel="stylesheet" href="/desktop/startup.css" />
   </head>
   <body>
-    <main id="startup" role="status" aria-label="正在打开工作区">
+    <main id="startup" data-native data-static role="status" aria-label="正在打开工作区">
       <svg viewBox="0 0 44 36" width="104" height="85" aria-hidden="true">
         <mask id="startup-write-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="40" height="40">
           <path id="startup-ink" d="M21 21.5H30.5V24L24 30.5H16L9.5 24V16L16 9.5H25"
@@ -23,9 +24,10 @@
         </g>
       </svg>
       <h1 aria-label="Game Sparker"><span>Game</span> <span>Sparker</span></h1>
-      <audio preload="auto" src="/desktop/startup-snap.wav" aria-hidden="true"></audio>
+      <canvas hidden aria-hidden="true"></canvas>
     </main>
     <div id="root" inert></div>
+    <script type="module" src="/desktop/startup.js"></script>
     <script type="module" src="/web/main.tsx"></script>
   </body>
 </html>

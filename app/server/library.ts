@@ -203,16 +203,23 @@ export async function seedBundledAssetTags(db: Executor, projectId: string) {
   ON CONFLICT DO NOTHING`, [projectId, await bundledAssetTags()]);
 }
 
+export async function findProjectFile(db: Executor, projectId: string, path: string): Promise<Reference | undefined> {
+  const { rows: [reference] } = await db.query<Reference>(`SELECT a.id AS "assetId",v.id AS "versionId"
+    FROM assets a JOIN asset_versions v ON v.id=a.latest_id
+    WHERE a.project_id=$1 AND a.deleted_at IS NULL AND NOT a.host_missing
+      AND concat_ws('/',nullif(a.folder,''),v.filename)=$2
+    ORDER BY a.updated_at DESC,a.id LIMIT 1`, [projectId, path]);
+  return reference;
+}
+
 export async function gallery(db: Executor, projectId: string): Promise<Gallery> {
-  const [assets, versions, selectedTags, tags, tagGroups, folders] = await Promise.all([
-    db.query<AssetRow>(`${selectAsset} WHERE a.project_id=$1 AND NOT a.host_missing ORDER BY a.updated_at DESC,a.name,a.id`, [projectId]),
-    db.query<VersionRow>(`${selectVersion} WHERE a.project_id=$1 AND v.id=a.latest_id`, [projectId]),
-    db.query<Tag & { assetId: string }>(`SELECT at.asset_id AS "assetId", t.id,t.name,t.group_name AS "group"
-      FROM asset_tags at JOIN tags t ON t.id=at.tag_id WHERE t.project_id=$1 ORDER BY t.name`, [projectId]),
-    listTags(db, projectId),
-    listTagGroups(db, projectId),
-    db.query<{ path: string }>('SELECT path FROM folders WHERE project_id=$1 ORDER BY path', [projectId]),
-  ]);
+  const assets = await db.query<AssetRow>(`${selectAsset} WHERE a.project_id=$1 AND NOT a.host_missing ORDER BY a.updated_at DESC,a.name,a.id`, [projectId]);
+  const versions = await db.query<VersionRow>(`${selectVersion} WHERE a.project_id=$1 AND v.id=a.latest_id`, [projectId]);
+  const selectedTags = await db.query<Tag & { assetId: string }>(`SELECT at.asset_id AS "assetId", t.id,t.name,t.group_name AS "group"
+    FROM asset_tags at JOIN tags t ON t.id=at.tag_id WHERE t.project_id=$1 ORDER BY t.name`, [projectId]);
+  const tags = await listTags(db, projectId);
+  const tagGroups = await listTagGroups(db, projectId);
+  const folders = await db.query<{ path: string }>('SELECT path FROM folders WHERE project_id=$1 ORDER BY path', [projectId]);
   const latest = new Map(versions.rows.map(row => [row.id, toVersion(projectId, row)]));
   const tagsByAsset = new Map<string, Tag[]>();
   for (const { assetId, ...tag } of selectedTags.rows) {
@@ -350,8 +357,8 @@ async function applyHostCatalog(db: Executor, projectId: string, {
 }
 
 async function insertInitial(db: Executor, projectId: string, actor: string, name: string, folder: string, filename: string,
-  object: FileObject, autoTag: boolean, published: boolean, provenance: Record<string, string> = {}): Promise<Reference> {
-  const assetId = randomUUID(), versionId = randomUUID();
+  object: FileObject, autoTag: boolean, published: boolean, provenance: Record<string, string> = {},
+  { assetId, versionId }: Reference = { assetId: randomUUID(), versionId: randomUUID() }): Promise<Reference> {
   await recordFolders(db, projectId, folder);
   await db.query('INSERT INTO assets (id,project_id,name,folder) VALUES ($1,$2,$3,$4)', [assetId, projectId, name, folder]);
   await db.query(`INSERT INTO asset_versions (id,asset_id,ordinal,sha256,filename,author,published_at,provenance,mime)
@@ -359,6 +366,60 @@ async function insertInitial(db: Executor, projectId: string, actor: string, nam
   await db.query('UPDATE assets SET latest_id=$2::uuid,published_id=CASE WHEN $3 THEN $2::uuid END WHERE id=$1', [assetId, versionId, published]);
   if (autoTag) await db.query("INSERT INTO tag_jobs (version_id,tag_revision,state) VALUES ($1,0,'queued')", [versionId]);
   return { assetId, versionId };
+}
+
+export interface ManagedSeedAsset {
+  projectId: string;
+  actor: string;
+  folder: string;
+  filename: string;
+  bytes: Buffer;
+  object: FileObject;
+  reference: Reference;
+  hostPath?: string;
+}
+
+/** Write trusted initial assets inside the transaction that creates their projects. */
+export async function seedManagedAssets(db: Executor, files: FileObjects, assets: readonly ManagedSeedAsset[]) {
+  if (!assets.length) return;
+  const objects = new Map(assets.map(asset => [asset.object.sha256, asset]));
+  await files.lockWrites(db);
+  for (const digest of [...objects.keys()].sort()) {
+    const { bytes, object } = objects.get(digest)!;
+    await files.write(object, bytes);
+    await recordObject(db, object);
+  }
+  for (const { projectId, actor, folder, filename, object, reference, hostPath } of assets) {
+    await insertInitial(db, projectId, actor, basename(filename, extname(filename)), folder, filename, object, false, false, {}, reference);
+    if (hostPath) await db.query('UPDATE assets SET host_path=$2 WHERE id=$1', [reference.assetId, hostPath]);
+  }
+}
+
+export async function reconcileManagedFiles(db: Executor, files: FileObjects, projectId: string, actor: string,
+  changes: ReadonlyMap<string, { bytes: Buffer; object: FileObject } | null>) {
+  if (!changes.size) return;
+  await files.lockWrites(db);
+  const { rows } = await db.query<{ assetId: string; versionId: string; ordinal: number; sha256: string; path: string; missing: boolean }>(`
+    SELECT a.id AS "assetId",v.id AS "versionId",v.ordinal,v.sha256,concat_ws('/',nullif(a.folder,''),v.filename) AS path,a.host_missing AS missing
+    FROM assets a JOIN asset_versions v ON v.id=a.latest_id
+    WHERE a.project_id=$1 AND a.deleted_at IS NULL ORDER BY a.host_missing,a.updated_at DESC`, [projectId]);
+  const previous = new Map<string, typeof rows[number]>();
+  for (const row of rows) if (!previous.has(row.path)) previous.set(row.path, row);
+  for (const [path, next] of changes) {
+    const base = previous.get(path);
+    if (!next) {
+      if (base && !base.missing) await db.query('UPDATE assets SET host_missing=true WHERE id=$1', [base.assetId]);
+      continue;
+    }
+    if (base?.missing) await db.query('UPDATE assets SET host_missing=false WHERE id=$1', [base.assetId]);
+    if (base?.sha256 === next.object.sha256) continue;
+    await files.write(next.object, next.bytes);
+    await recordObject(db, next.object);
+    const filename = path.split('/').at(-1)!;
+    if (base) await insertRevision(db, base, base.ordinal + 1, filename, next.object, actor, {});
+    else await insertInitial(db, projectId, actor, basename(filename, extname(filename)), path.slice(0, -filename.length).replace(/\/$/, ''),
+      filename, next.object, false, false);
+  }
 }
 
 async function insertRevision(db: Executor, base: Reference, ordinal: number, filename: string, object: FileObject, actor: string,

@@ -16,7 +16,16 @@ const metadata = z.object({
   description: z.string().trim().min(1).max(1024),
 });
 
-export async function installHostSkill(body: unknown) {
+export async function readSkillMetadata(markdown: string) {
+  const frontmatter = markdown.match(/^\uFEFF?---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/);
+  const { parse } = await import('yaml');
+  try {
+    if (!frontmatter) throw new Error();
+    return metadata.parse(parse(frontmatter[1], { maxAliasCount: 0 }));
+  } catch { throw new AppError(400, 'SKILL.md 需要有效的 name 和 description。'); }
+}
+
+export async function installHostSkill(body: unknown, directory = skillsDirectory()) {
   const { files } = skillFiles.parse(body);
   const paths = new Set<string>();
   let size = 0;
@@ -34,16 +43,10 @@ export async function installHostSkill(body: unknown) {
   if (!main || entries.some(file => file !== main && file.parts.at(-1)?.toLowerCase() === 'skill.md')) {
     throw new AppError(400, '请选择包含一个根目录 SKILL.md 的技能。');
   }
-  const frontmatter = main.bytes.toString('utf8').match(/^\uFEFF?---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/);
-  const { parse } = await import('yaml');
-  let name: string;
-  try {
-    if (!frontmatter) throw new Error();
-    name = metadata.parse(parse(frontmatter[1], { maxAliasCount: 0 })).name;
-  } catch { throw new AppError(400, 'SKILL.md 需要有效的 name 和 description。'); }
+  const { name } = await readSkillMetadata(main.bytes.toString('utf8'));
 
-  await mkdir(skillsDirectory(), { recursive: true, mode: 0o700 });
-  const target = join(await realpath(skillsDirectory()), name);
+  await mkdir(directory, { recursive: true, mode: 0o700 });
+  const target = join(await realpath(directory), name);
   try { await mkdir(target, { mode: 0o700 }); }
   catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw new AppError(409, '这台主机上已有同名技能。');
@@ -62,21 +65,21 @@ export async function installHostSkill(body: unknown) {
   }
 }
 
-export async function removableSkillDirectory(path: string) {
+export async function removableSkillDirectory(path: string, directory = skillsDirectory()) {
   if (basename(path) !== 'SKILL.md') return;
   try {
-    const root = await realpath(skillsDirectory());
-    const directory = dirname(path);
-    if (!(await lstat(directory)).isDirectory() || !(await lstat(path)).isFile()) return;
-    const target = await realpath(directory);
+    const root = await realpath(directory);
+    const parent = dirname(path);
+    if (!(await lstat(parent)).isDirectory() || !(await lstat(path)).isFile()) return;
+    const target = await realpath(parent);
     if (dirname(target) === root) return target;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
   }
 }
 
-export async function uninstallHostSkill(path: string) {
-  const directory = await removableSkillDirectory(path);
+export async function uninstallHostSkill(path: string, root = skillsDirectory()) {
+  const directory = await removableSkillDirectory(path, root);
   if (!directory) throw new AppError(409, '此技能需在原来的安装位置管理。');
   await rm(directory, { recursive: true });
 }

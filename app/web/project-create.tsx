@@ -13,23 +13,24 @@ import './project-create.css';
 export interface ProjectTemplate { id: string; title: string; cover: string; description: string }
 
 interface CreationAttempt {
-  request: { id: string; name: string; location: ProjectLocation; initializeGit: boolean; templateId?: string };
+  request: { id: string; name: string; location?: ProjectLocation; initializeGit: boolean; templateId?: string };
   preparationId?: string;
   project?: Project;
   bound?: boolean;
 }
 
-export function ProjectCreateDialog({ openRemote, hosts, startingHost, template, hostVerified, close, created }: {
+export function ProjectCreateDialog({ openRemote, hosts, startingHost, template, hostVerified, close, created, hosted = false }: {
   openRemote(destination: string, id: string, templateId?: string): Promise<void>;
   hosts: readonly ProjectHostEntry[]; startingHost?: ProjectHost; hostVerified(host: ProjectHost): void;
   template?: ProjectTemplate;
+  hosted?: boolean;
   close(): void; created(project: Project): void | Promise<void>;
 }) {
   const id = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const nameInput = useRef<HTMLInputElement>(null);
-  const bridge = desktop?.projectDirectories;
-  const canUseLocal = Boolean(bridge && (!template || bridge.supportsTemplates));
+  const bridge = hosted ? undefined : desktop?.projectDirectories;
+  const canUseLocal = hosted || Boolean(bridge && (!template || bridge.supportsTemplates));
   const [name, setName] = useState(() => template ? uiText(template.title) : '');
   const [kind, setKind] = useState<ProjectHost['kind']>(canUseLocal && startingHost?.kind !== 'ssh' ? 'local' : 'ssh');
   const [destination, setDestination] = useState(startingHost?.kind === 'ssh' ? startingHost.destination : '');
@@ -43,18 +44,22 @@ export function ProjectCreateDialog({ openRemote, hosts, startingHost, template,
   const [activity, setActivity] = useState<'pick' | 'browse' | 'create'>();
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState<CreationAttempt>();
+  const submitting = useRef(false);
   const busy = Boolean(activity);
   const sshHosts = hosts.filter(item => item.host?.kind === 'ssh');
   const selectedHost = sshHosts.find(item => item.id === hostId)?.host;
   const host: ProjectHost = kind === 'local' ? { kind } : selectedHost ?? { kind, destination: destination.trim() };
   const directory = kind === 'local' ? choice?.directory ?? '' : remoteDirectory;
-  const projectName = kind === 'ssh' || template ? name : name.trim();
-  const nameError = (kind === 'ssh' || template) && name && (name !== name.trim() || !validProjectNamePart(name))
+  const managed = hosted && kind === 'local';
+  const needsFolderName = !managed && (kind === 'ssh' || Boolean(template));
+  const projectName = needsFolderName ? name : name.trim();
+  const nameError = needsFolderName && name && (name !== name.trim() || !validProjectNamePart(name))
     ? '请输入有效的文件夹名称。请检查特殊字符、系统保留名称，以及名称首尾的空白或圆点。' : '';
   const parentDirectory = remoteDirectory.trim();
   const remoteRoot = parentDirectory.startsWith('/') && projectName && !nameError
     ? `${parentDirectory.replace(/\/+$/, '')}/${projectName}` : '';
-  const ready = Boolean(projectName && !nameError && directory.trim() && (host.kind === 'local' || host.destination) && (!useSvn || svnUrl.trim()));
+  const ready = Boolean(projectName && (managed || !nameError && directory.trim()
+    && (host.kind === 'local' || (hosted ? selectedHost : host.destination)) && (!useSvn || svnUrl.trim())));
 
   useLayoutEffect(() => {
     dialog.current?.showModal();
@@ -95,30 +100,36 @@ export function ProjectCreateDialog({ openRemote, hosts, startingHost, template,
   }
 
   async function submit() {
-    if ((host.kind === 'local' && !canUseLocal) || busy || (!attempt && !ready)) return;
+    if ((!hosted && host.kind === 'local' && !canUseLocal) || submitting.current || busy || (!attempt && !ready)) return;
+    submitting.current = true;
     setActivity('create');
     setError('');
     let pending = attempt;
     try {
       if (!pending) {
         const id = operationId();
-        const location = { host, directory: directory.trim(), svnUrl: useSvn ? svnUrl.trim() : null };
-        const initializeGit = provider === 'git';
-        if (kind === 'local') {
-          const prepared = await bridge!.prepare({ ...location, initializeGit, choiceId: choice?.id,
-            ...(template && { templateId: template.id, projectName }) });
-          pending = { request: { id, name: projectName, initializeGit, location: prepared.location }, preparationId: prepared.id };
+        if (managed) {
+          pending = { request: { id, name: projectName, templateId: template?.id, initializeGit: provider === 'git' }, bound: true };
         } else {
-          pending = { request: { id, name: projectName, initializeGit, location, templateId: template?.id }, bound: true };
+          const location = { host, directory: directory.trim(), svnUrl: useSvn ? svnUrl.trim() : null };
+          const initializeGit = provider === 'git';
+          if (kind === 'local') {
+            const prepared = await bridge!.prepare({ ...location, initializeGit, choiceId: choice?.id,
+              ...(template && { templateId: template.id, projectName }) });
+            pending = { request: { id, name: projectName, initializeGit, location: prepared.location }, preparationId: prepared.id };
+          } else {
+            pending = { request: { id, name: projectName, initializeGit, location, templateId: template?.id }, bound: true };
+          }
         }
         setAttempt(pending);
       }
       let project = pending.project;
       if (!project) {
-        if (desktop?.sshWorkspaces && host.kind === 'ssh') {
-          const remoteId = await desktop.sshWorkspaces.create(host.destination, pending.request);
-          window.dispatchEvent(new CustomEvent('ssh-workspace-changed', { detail: host.destination }));
-          await openRemote(host.destination, remoteId, template?.id);
+        const location = pending.request.location;
+        if (!hosted && desktop?.sshWorkspaces && location?.host.kind === 'ssh') {
+          const remoteId = await desktop.sshWorkspaces.create(location.host.destination, { ...pending.request, location });
+          window.dispatchEvent(new CustomEvent('ssh-workspace-changed', { detail: location.host.destination }));
+          await openRemote(location.host.destination, remoteId, template?.id);
           close();
           return;
         }
@@ -131,13 +142,13 @@ export function ProjectCreateDialog({ openRemote, hosts, startingHost, template,
         pending = { ...pending, bound: true };
         setAttempt(pending);
       }
-      hostVerified(project.location!.host);
+      if (project.location) hostVerified(project.location.host);
       await created(project);
     } catch (cause) {
       const status = cause instanceof Error ? cause.cause : undefined;
       if (!pending?.project && typeof status === 'number' && [400, 401, 403, 409, 422].includes(status)) setAttempt(undefined);
       setError(describeError(cause));
-    } finally { setActivity(undefined); }
+    } finally { submitting.current = false; setActivity(undefined); }
   }
 
   return <dialog className="agent-settings-dialog project-create-dialog" ref={dialog} aria-labelledby={id + '-title'}
@@ -162,11 +173,13 @@ export function ProjectCreateDialog({ openRemote, hosts, startingHost, template,
         <div className="field">
           <span id={id + '-host'}>{uiText("工程位置")}</span>
           <div className="project-host-options" role="group" aria-labelledby={id + '-host'}>
-            <button type="button" disabled={!canUseLocal} title={canUseLocal ? undefined : uiText(template ? '本机模板需要新版桌面客户端' : '本机目录需使用桌面客户端')} aria-pressed={kind === 'local'} onClick={() => { setKind('local'); setError(''); }}><Icon name="monitor" />{uiText("本机")}</button>
+            <button type="button" disabled={!canUseLocal} title={canUseLocal ? undefined : uiText(template ? '本机模板需要新版桌面客户端' : '本机目录需使用桌面客户端')}
+              aria-pressed={kind === 'local'} onClick={() => { setKind('local'); if (hosted && useSvn) setProvider('auto'); setError(''); }}>
+              <Icon name={hosted ? 'hosts' : 'monitor'} />{uiText(hosted ? '托管工作区' : '本机')}</button>
             <button type="button" aria-pressed={kind === 'ssh'} onClick={() => { setKind('ssh'); setError(''); }}><Icon name="link" />{uiText("SSH 远程主机")}</button>
           </div>
         </div>
-        {kind === 'local' ? <div className="field">
+        {!managed && (kind === 'local' ? <div className="field">
           <label htmlFor={id + '-directory'}>{uiText(template ? '本机父目录' : '本机目录')}</label>
           <div className="project-directory-picker">
             <input id={id + '-directory'} readOnly value={directory} placeholder={uiText("选择一个本机目录")} />
@@ -177,19 +190,20 @@ export function ProjectCreateDialog({ openRemote, hosts, startingHost, template,
           {sshHosts.length > 0 && <label className="field">{uiText("SSH 主机")}<select value={selectedHost ? hostId : ''} onChange={event => {
               setHostId(event.target.value); setRemoteDirectory(''); setListing(undefined); setError('');
             }}>
-              <option value="">{uiText("输入其他主机…")}</option>
+              <option value="">{uiText(hosted ? '选择已连接的 SSH 主机' : '输入其他主机…')}</option>
               {sshHosts.map(item => item.host?.kind === 'ssh' && <option key={item.id} value={item.id}>
                 {item.name === item.host.destination ? item.name : `${item.name} · ${item.host.destination}`}
               </option>)}
             </select>
           </label>}
-          {!selectedHost && <label className="field">{sshHosts.length ? uiText("SSH 地址") : uiText("SSH 主机")}
+          {!hosted && !selectedHost && <label className="field">{sshHosts.length ? uiText("SSH 地址") : uiText("SSH 主机")}
             <input value={destination} required placeholder={uiText("render-host 或 ssh://user@host:22")}
               spellCheck={false} autoComplete="off" autoCapitalize="none" maxLength={512}
               onChange={event => { setDestination(event.target.value); setRemoteDirectory(''); setListing(undefined); setError(''); }} />
           </label>}
-          <small>{uiText("使用项目服务所在主机的 SSH 配置和密钥。")}</small>
-          <div className="field">
+          {hosted && !selectedHost && <small>{uiText('请先在主机管理中连接 SSH 主机，然后选择它。')}</small>}
+          {!hosted && <small>{uiText("使用项目服务所在主机的 SSH 配置和密钥。")}</small>}
+          {(!hosted || selectedHost) && <div className="field">
             <label htmlFor={id + '-directory'}>{uiText("远程父目录")}</label>
             <div className="project-directory-picker">
               <input id={id + '-directory'} value={remoteDirectory} placeholder="/home/user/projects" required
@@ -202,28 +216,16 @@ export function ProjectCreateDialog({ openRemote, hosts, startingHost, template,
             <small className="project-root-preview">
               {remoteRoot ? <>{uiText("工程根目录") + " "}<code>{remoteRoot}</code></> : uiText("将在所选目录下创建与项目同名的文件夹。")}
             </small>
-          </div>
-          {listing && <div className="project-directory-listing" aria-label={uiText("远程目录浏览")}>
-            <div className="project-directory-picker">
-              <code className="truncate" title={listing.directory}>{listing.directory}</code>
-              <button type="button" onClick={() => { setRemoteDirectory(listing.directory); setListing(undefined); }}>{uiText("使用此目录")}</button>
-            </div>
-            <div className="project-directory-entries">
-              {listing.parent && <button type="button" onClick={() => void browse(listing.parent!)}><Icon name="up" />{uiText("上一级")}</button>}
-              {listing.directories.map(entry => <button key={entry.path} type="button" title={entry.path} onClick={() => void browse(entry.path)}>
-                <Icon name="folder" /><span className="truncate">{entry.name}</span>
-              </button>)}
-              {!listing.directories.length && <small>{uiText("没有子目录")}</small>}
-            </div>
           </div>}
-        </>}
+          {listing && <ProjectDirectoryBrowser listing={listing} browse={browse} select={directory => { setRemoteDirectory(directory); setListing(undefined); }} />}
+        </>)}
         <label className="field">{uiText("版本管理")}<select value={provider} onChange={event => setProvider(event.target.value)}>
-            <option value="auto">{uiText(template ? '不启用' : '保留目录现状')}</option>
+            <option value="auto">{uiText(hosted || template ? '不启用' : '保留目录现状')}</option>
             <option value="git">Git</option>
-            {!template && <option value="svn">SVN</option>}
+            {!managed && !template && <option value="svn">SVN</option>}
           </select>
         </label>
-        {useSvn && <>
+        {!managed && useSvn && <>
           <label className="field">{uiText("SVN 仓库地址")}<input value={svnUrl} required placeholder="https://svn.example.com/project" spellCheck={false} maxLength={2048}
               onChange={event => setSvnUrl(event.target.value)} />
           </label>
@@ -241,4 +243,22 @@ export function ProjectCreateDialog({ openRemote, hosts, startingHost, template,
       </footer>
     </form>
   </dialog>;
+}
+
+export function ProjectDirectoryBrowser({ listing, browse, select }: {
+  listing: ProjectDirectoryListing; browse(path: string): Promise<void>; select(path: string): void;
+}) {
+  return <div className="project-directory-listing" aria-label={uiText('远程目录浏览')}>
+    <div className="project-directory-picker">
+      <code className="truncate" title={listing.directory}>{listing.directory}</code>
+      <button type="button" onClick={() => select(listing.directory)}>{uiText('使用此目录')}</button>
+    </div>
+    <div className="project-directory-entries">
+      {listing.parent && <button type="button" onClick={() => void browse(listing.parent!)}><Icon name="up" />{uiText('上一级')}</button>}
+      {listing.directories.map(entry => <button key={entry.path} type="button" title={entry.path} onClick={() => void browse(entry.path)}>
+        <Icon name="folder" /><span className="truncate">{entry.name}</span>
+      </button>)}
+      {!listing.directories.length && <small>{uiText('没有子目录')}</small>}
+    </div>
+  </div>;
 }

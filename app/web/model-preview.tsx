@@ -8,6 +8,7 @@ import type { Texture } from 'three';
 import type { VisualNote } from '../shared/visual-annotations.ts';
 import type { Version } from '../shared/contracts.ts';
 import { describeError } from './api.ts';
+import { readBrowserPreference, writeBrowserPreference } from './browser-preferences.ts';
 import { Icon } from './workspace-chrome.tsx';
 import { ModelPassPicker } from './model-pass-picker.tsx';
 import { ModelOrientation } from './model-orientation.tsx';
@@ -49,7 +50,7 @@ const mapSlots: [MaterialSlot, string][] = [
 const modelNavigationKey = 'gamesparker:model-navigation';
 function loadNavigation(): ModelNavigation {
   try {
-    const stored = JSON.parse(localStorage.getItem(modelNavigationKey) ?? '{}');
+    const stored = JSON.parse(readBrowserPreference(modelNavigationKey) ?? '{}');
     const number = (value: unknown) => typeof value === 'number' && value >= .1 && value <= 3 ? value : 1;
     return { pan: number(stored.pan), rotate: number(stored.rotate), zoom: number(stored.zoom),
       panButton: stored.panButton === 'middle' ? 'middle' : 'right', rightButton: stored.rightButton !== false, doubleClick: stored.doubleClick !== false };
@@ -557,12 +558,13 @@ function AnimationControls({ scene }: { scene: ModelScene }) {
   </div>;
 }
 
-export default function ModelPreview({ version, versioned = true, theme, comparing, versions, inspector, toolsVisible, showTools, onCompare, onExit, onPictures, save, annotationActions, candidateMode, annotationRequest }: {
+export default function ModelPreview({ version, versioned = true, theme, comparing, versions, inspector, toolsVisible, showTools, onCompare, onExit, onPictures, save, annotationActions, candidateMode, annotationRequest, desktopPresentation }: {
   version: Version; versioned?: boolean; theme: Theme; comparing: Version | null; versions: Version[]; onCompare(version: Version): void; onExit(): void;
   inspector: HTMLElement | null; toolsVisible: boolean; showTools(): void;
   onPictures?(version: Version, views: string[]): void;
   save?(data: Blob, filename: string): Promise<void>;
   annotationActions?: AnnotationActions; candidateMode?: 'inline' | 'pane'; annotationRequest?(): void;
+  desktopPresentation?: boolean;
 }) {
   const inlineCandidate = candidateMode === 'inline';
   const [main, setMain] = useState<ModelScene>();
@@ -625,7 +627,7 @@ export default function ModelPreview({ version, versioned = true, theme, compari
   useEffect(() => { if (inlineCandidate) setSettingsOpen(false); }, [inlineCandidate]);
   useEffect(() => {
     for (const stage of targets) stage.setNavigation(navigation);
-    localStorage.setItem(modelNavigationKey, JSON.stringify(navigation));
+    writeBrowserPreference(modelNavigationKey, JSON.stringify(navigation));
   }, [targets, navigation]);
   useEffect(() => {
     const update = () => setFullscreen(document.fullscreenElement === viewport.current);
@@ -887,7 +889,8 @@ export default function ModelPreview({ version, versioned = true, theme, compari
         <button ref={settingsButton} className="plain-icon" disabled={!main} aria-label={uiText("视图设置")} title={uiText("视图设置")}
           aria-expanded={settingsOpen} onClick={() => setSettingsOpen(open => !open)}><Icon name="settings" /></button>
         <button className="plain-icon" disabled={!main} aria-label={uiText("截图")} title={uiText("截图")} onClick={() => void snapshot()}><Icon name="camera" /></button>
-        <AnnotationButton actions={annotationActions} disabled={!main || Boolean(comparing && !other)} capture={captureAnnotation} openRequest={annotationRequest} />
+        <AnnotationButton actions={annotationActions} showUnavailable={desktopPresentation}
+          disabled={!main || Boolean(comparing && !other)} capture={captureAnnotation} openRequest={annotationRequest} />
         <button className="plain-icon" disabled={!main} aria-label={uiText("多通道效果预览")} title={uiText("多通道效果预览")} aria-pressed={isBreakdown}
           onClick={() => setBreakdown(active => !active)}><Icon name="channelStrips" /></button>
         <button className="plain-icon" disabled={!main} aria-label={uiText("两点测量")} title={uiText("两点测量")} aria-pressed={measuring}
@@ -978,7 +981,9 @@ export default function ModelPreview({ version, versioned = true, theme, compari
           active={section === 'meshes' && toolsVisible} /></div>
         <div className="model-settings" hidden={section !== 'materials'}><MaterialControls key={version.id} scene={main} theme={theme} index={materialIndex} select={setMaterialIndex}
           active={section === 'materials' && toolsVisible} edited={() => setEdited(true)} />
-          {save && edited && <button className="primary" disabled={saving} onClick={() => void saveMaterialVersion()}>{versioned ? uiText("保存材质为新版本") : uiText("保存文件")}</button>}
+          {edited && (save || desktopPresentation) && <button className="primary" disabled={!save || saving}
+            title={!save ? uiText('当前工程处于只读状态。') : undefined}
+            onClick={save ? () => void saveMaterialVersion() : undefined}>{versioned ? uiText("保存材质为新版本") : uiText("保存文件")}</button>}
         </div>
         <div className="model-settings" hidden={section !== 'lighting'}><LightControls key={version.id} targets={targets} /></div>
         <div className="model-settings" hidden={section !== 'tools'}><ModelInspectionTools key={version.id} scene={main} version={version} snapshot={snapshot} /></div>

@@ -16,6 +16,16 @@ export function xml(text:string) {
   if (doc.querySelector('parsererror')) throw Error(uiText('无法解析 SVN 返回的数据。'));
   return doc;
 }
+
+export function readSvnRevisionFiles(output: string, relativeUrl: string): Change[] {
+  const root = relativeUrl.trim().slice(1).split('/').map(decodeURIComponent).join('/').replace(/\/$/, '') + '/';
+  return Array.from(xml(output).querySelectorAll('path')).flatMap(entry => {
+    const full = entry.textContent || '';
+    return full.startsWith(root) && full !== root
+      ? [{ path: full.slice(root.length), repoPath: full.slice(1), flag: entry.getAttribute('action') || 'M' }]
+      : [];
+  });
+}
 const svnFlags:Record<string,string> = { normal:'=', unversioned:'?', ignored:'I', added:'A', modified:'M', deleted:'D', missing:'!', conflicted:'C', replaced:'R', obstructed:'T' };
 
 type GitTracking = { hash?: string; paths: ReadonlySet<string>; legacyText?: string };
@@ -141,7 +151,7 @@ export function readRepositoryStatus(reply: StatusReply, assets: Asset[]): Statu
   return { repository:provider,branch,marks,rows:rows.filter(row=>!row.path.split('/').includes('.gamesparker-trash')).flatMap(row=>nested.get(row.path) ?? [row]) };
 }
 
-export function useRepositoryStatus(project:Project, assets:Asset[], visible:boolean) {
+export function useRepositoryStatus(project:Project, assets:Asset[], visible:boolean, hosted = false) {
   const local=project.location?.host.kind==='local';
   const backend:Provider=project.location?.svnUrl?'svn':'git';
   const sparseSvn=backend==='svn' && (!local || Boolean(desktop?.projectDirectories?.supportsSvnFileChanges));
@@ -151,7 +161,7 @@ export function useRepositoryStatus(project:Project, assets:Asset[], visible:boo
   const [error,setError]=useState('');
   const refreshRef=useRef<()=>void>(()=>{});
   const refresh=useCallback(()=>refreshRef.current(),[]);
-  const canRead=visible && !!project.location && (!local||!!desktop?.projectDirectories);
+  const canRead=visible && (hosted || !!project.location && (!local||!!desktop?.projectDirectories));
   useEffect(()=>{
     if(!canRead) {setRaw(undefined);setError('');return;}
     let live=true, busy=false, pending=false;

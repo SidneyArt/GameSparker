@@ -59,12 +59,24 @@
 .provider-setup-steps li[data-done] > span { color: var(--setup-accent); border-color: var(--setup-accent); }
 
 .provider-setup-scroll { flex: 1; min-height: 0; overflow: auto; padding: 2px 3px 16px 2px; margin-inline: -2px -3px; }
-.provider-setup-scroll:has(.provider-setup-welcome) { display: grid; align-items: safe center; }
-.provider-setup-welcome {
+.provider-setup-scroll:has(.provider-setup-welcome, .provider-setup-account) { display: grid; align-items: safe center; }
+.provider-setup-welcome,
+.provider-setup-account {
   display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr); align-items: center;
   gap: clamp(18px, 4vw, 40px); padding: clamp(20px, 4vw, 40px); border: 1px solid var(--line); border-radius: 16px;
   background: linear-gradient(140deg, color-mix(in srgb, var(--setup-accent) 7%, var(--panel)), var(--panel) 65%);
 }
+.provider-setup-account { grid-template-columns: minmax(0, 1.08fr) minmax(260px, .92fr); }
+.provider-setup-account-card {
+  min-width: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--base);
+  box-shadow: 0 10px 30px #0002; overflow: hidden;
+}
+.provider-setup-account-card-head {
+  display: flex; align-items: center; gap: 8px; padding: 14px 16px; border-bottom: 1px solid var(--line);
+}
+.provider-setup-account-card-head .brand svg { width: 24px; height: 24px; }
+.provider-setup-account-card-head h3 { font-size: calc(var(--content-font-size) + 1px); font-weight: 600; }
+.provider-setup-account-card .account-content { padding: 16px; gap: 12px; }
 .provider-setup-intro { min-width: 0; }
 .provider-setup-intro h2 { font-size: clamp(25px, 3.3vw, 39px); line-height: 1.16; letter-spacing: -.03em; overflow-wrap: anywhere; }
 .provider-setup-intro > p { color: var(--muted); margin-top: 11px; max-width: 42ch; }
@@ -128,15 +140,24 @@
   padding-block: 12px; border-top: 1px solid var(--line); background: var(--base);
 }
 .provider-setup-footer-message { min-width: 0; overflow-wrap: anywhere; }
+.provider-setup-actions { display: grid; flex: none; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; margin-inline-start: auto; }
+.provider-setup-actions > button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; padding-inline: 15px;
+}
 .provider-setup-back { display: inline-flex; align-items: center; gap: 6px; flex: none; background: transparent; }
 .provider-setup-back > .icon { width: 14px; height: 14px; transform: rotate(180deg); }
 .provider-setup .provider-setup-enter {
-  display: inline-flex; align-items: center; flex: none; gap: 8px; min-height: 40px; padding-inline: 15px;
   color: var(--setup-primary-text); background: var(--setup-primary); font-weight: 650;
 }
 .provider-setup .provider-setup-enter:hover:enabled { background: var(--setup-primary-hover); }
 .provider-setup .provider-setup-enter:disabled { opacity: 1; color: var(--muted); background: var(--action-secondary); }
-.provider-setup-enter .icon { width: 17px; height: 17px; }
+.provider-setup-enter .icon,
+.provider-setup-skip .icon { width: 17px; height: 17px; }
+.provider-setup .provider-setup-skip {
+  display: inline-flex; align-items: center; flex: none; gap: 8px; min-height: 40px; padding-inline: 15px;
+  background: transparent; color: var(--muted); border: 1px solid var(--field-border); font-weight: 500;
+}
+.provider-setup .provider-setup-skip:hover:enabled { color: var(--text); border-color: var(--setup-accent); }
 
 @media (prefers-reduced-motion: no-preference) {
   .provider-setup-step:not([hidden]) { animation: guide-in 235ms ease-out both; }
@@ -152,7 +173,8 @@
 }
 
 @media (max-width: 700px) {
-  .provider-setup-welcome { grid-template-columns: minmax(0, 1fr); }
+  .provider-setup-welcome,
+  .provider-setup-account { grid-template-columns: minmax(0, 1fr); }
   .provider-setup-example { max-width: 460px; }
 }
 
@@ -168,5 +190,5 @@
   .provider-setup-footer-message { grid-column: 1 / -1; grid-row: 1; }
   .provider-setup-footer-message:empty { display: none; }
   .provider-setup-back { justify-self: start; }
-  .provider-setup-enter { grid-column: 2; }
+  .provider-setup-actions { grid-column: 2; }
 }

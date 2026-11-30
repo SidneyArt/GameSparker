@@ -30,6 +30,17 @@ async function probeDuration(file: string, format: string) {
   return Number(stdout.trim());
 }
 
+async function probeWebm(file: string) {
+  const { stdout } = await execute('ffprobe', [...common, '-f', 'matroska', '-select_streams', 'V:0',
+    '-show_entries', 'format=duration:stream=codec_name:stream_tags=alpha_mode', '-of', 'json', file],
+  { timeout: 10_000, maxBuffer: 64 * 1024 });
+  const data = JSON.parse(stdout) as { format?: { duration?: string }; streams?: { codec_name?: string; tags?: Record<string, string> }[] };
+  const stream = data.streams?.[0];
+  const alpha = Object.entries(stream?.tags ?? {}).some(([key, value]) => key.toLowerCase() === 'alpha_mode' && value === '1');
+  const decoder = alpha && stream?.codec_name === 'vp9' ? 'libvpx-vp9' : alpha && stream?.codec_name === 'vp8' ? 'libvpx' : undefined;
+  return { duration: Number(data.format?.duration), decoder };
+}
+
 export async function readMediaInfo(file: string, mime: string, signal: AbortSignal) {
   const format = formats[mime];
   if (!format) return;
@@ -53,17 +64,30 @@ export async function trimMedia(file: string, mime: string, start: number, end: 
   activeTrims++;
   let directory: string | undefined;
   try {
-    const duration = await probeDuration(file, format.input);
+    const streams = format.video ? ['-map', '0:V:0', '-map', '0:a:0?'] : ['-map', '0:a:0'];
+    const webm = mime === 'video/webm' ? await probeWebm(file) : undefined;
+    let duration = webm ? webm.duration : await probeDuration(file, format.input);
+    let input = file;
+    if (webm && (!Number.isFinite(duration) || duration <= 0)) {
+      // WebM recorded by the browser may have packets without a duration or seek index in its header.
+      directory = await mkdtemp(join(tmpdir(), 'gamesparker-trim-'));
+      input = join(directory, 'indexed.webm');
+      await execute('ffmpeg', ['-nostdin', ...common, '-f', format.input, '-i', file,
+        ...streams, '-c', 'copy', '-f', 'webm', input], { timeout: 30_000, maxBuffer: 256 * 1024 });
+      duration = await probeDuration(input, format.input);
+    }
     if (!Number.isFinite(duration) || duration <= 0) throw new AppError(422, '无法读取原文件的播放时长。');
     const outPoint = Math.min(end, duration);
     if (end > duration + .04 || !hasMinimumClipDuration(start, outPoint)) throw new AppError(422, '请在原文件时长内选择至少 0.05 秒的片段。');
     const length = outPoint - start;
-    directory = await mkdtemp(join(tmpdir(), 'gamesparker-trim-'));
+    directory ??= await mkdtemp(join(tmpdir(), 'gamesparker-trim-'));
     const output = join(directory, 'clip');
-    const streams = format.video ? ['-map', '0:V:0', '-map', '0:a:0?'] : ['-map', '0:a:0'];
-    await execute('ffmpeg', ['-nostdin', ...common, '-threads', '2', '-ss', start.toFixed(3), '-f', format.input, '-i', file,
-      '-t', length.toFixed(3), ...streams, '-map_metadata', '-1', '-map_chapters', '-1', ...format.codec, '-threads', '2',
-      '-fflags', '+bitexact', '-fs', String(limit + 1024 ** 2), '-f', format.output ?? format.input, output],
+    const decoder = webm?.decoder ? ['-c:v', webm.decoder] : [];
+    const pixelFormat = webm?.decoder ? ['-pix_fmt', 'yuva420p'] : [];
+    const sizeLimit = Number.isFinite(limit) ? ['-fs', String(limit + 1024 ** 2)] : [];
+    await execute('ffmpeg', ['-nostdin', ...common, '-threads', '2', '-ss', start.toFixed(3), '-f', format.input, ...decoder, '-i', input,
+      '-t', length.toFixed(3), ...streams, '-map_metadata', '-1', '-map_chapters', '-1', ...format.codec, ...pixelFormat, '-threads', '2',
+      '-fflags', '+bitexact', ...sizeLimit, '-f', format.output ?? format.input, output],
     { timeout: 90_000, maxBuffer: 256 * 1024 });
     const info = await stat(output);
     if (info.size > limit) throw new AppError(413, '剪辑结果超过文件大小上限，请缩短片段。');

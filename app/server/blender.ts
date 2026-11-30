@@ -15,6 +15,7 @@ export const blenderFileLimit = 24 * 1024 ** 2;
 const inputPath = z.string().min(1).max(4096);
 export const blenderFileData = z.base64().min(4).max(Math.ceil(blenderFileLimit / 3) * 4);
 export const blenderAssetData = (unlimitedAssets: boolean) => unlimitedAssets ? z.base64().min(4) : blenderFileData;
+export const hostedBlenderSource = (mime: string) => mime === 'model/gltf-binary' || mime === 'model/gltf+json';
 
 async function binaries(explicit: string) {
   if (explicit) {
@@ -55,6 +56,24 @@ export async function probeBlender(config: Pick<BlenderSettings,'executable'|'en
     detail: found ? 'Blender ' + found.version + ' · ' + found.binary : '未找到可运行的 Blender，请安装 Blender 或检查可执行文件路径。' };
 }
 
+const hostedProbes = new Map<string, { expires: number; result: Promise<string | undefined> }>();
+
+export async function probeHostedBlender(settings: AgentSettings, force = false): Promise<BlenderSettings> {
+  const { enabled } = settings.blender();
+  const executable = settings.hostedBlender;
+  if (!executable) return { enabled: false, executable: '', available: false, detail: '托管工作区未配置 Blender 执行环境。' };
+  let cached = hostedProbes.get(executable);
+  if (!cached || cached.expires <= Date.now() || force) {
+    cached = { expires: Date.now() + 30_000, result: locate(executable).then(found => found?.version, () => undefined) };
+    hostedProbes.set(executable, cached);
+  }
+  const version = await cached.result;
+  const available = Boolean(version && (enabled || force));
+  const detail = !enabled && !force ? '此主机已关闭 Blender。'
+    : version ? 'Blender ' + version : '执行主机未找到 Blender。';
+  return { enabled, executable: '', available, version, detail };
+}
+
 async function projectInput(directory: string | undefined, path: string) {
   if (!directory || !isAbsolute(directory)) throw new AppError(409, '此工程尚未绑定目录。');
   const parts = path ? path.replaceAll('\\', '/').split('/') : [];
@@ -90,13 +109,14 @@ export async function listBlenderInputs(settings: AgentSettings, value: unknown)
 export async function runBlender(settings: AgentSettings, value: unknown, signal: AbortSignal, unlimitedAssets = false) {
   await settings.load();
   if (!settings.blender().enabled) throw new AppError(403, '此主机已关闭 Blender。');
+  const hosted = settings.hostedBlender !== undefined;
   const { projectDirectory, projectPath, source, operations, exportFbx } = z.strictObject({ projectDirectory: inputPath.optional(),
     projectPath: inputPath.optional(), source: z.strictObject({ filename: z.string().min(1).max(230), data: blenderAssetData(unlimitedAssets) }).optional(),
     operations: z.unknown(), exportFbx: z.literal(true).optional() }).parse(value);
   const [{ blenderToolSchema }, { Value }] = await Promise.all([import('./blender-schema.ts'), import('typebox/value')]);
   signal.throwIfAborted();
   if (!Value.Check(blenderToolSchema.properties.operations, operations) || JSON.stringify(operations).length > 1_000_000
-    || source && projectPath || exportFbx && (!source || source.filename !== 'original.blend' || projectPath || (operations as unknown[]).length)) {
+    || projectPath && (source || hosted) || exportFbx && (!source || source.filename !== 'original.blend' || projectPath || (operations as unknown[]).length)) {
     throw new AppError(400, '建模操作或模型输入无效。');
   }
   const found = await locate(settings.blender().executable);
@@ -110,8 +130,11 @@ export async function runBlender(settings: AgentSettings, value: unknown, signal
       file = project.file; root = project.root;
     } else if (source) {
       if (!validProjectNamePart(source.filename)) throw new AppError(400, '模型输入文件名无效。');
+      const bytes = Buffer.from(source.data, 'base64');
+      // Validate self-contained glTF before an importer can resolve any dependency.
+      if (hosted && /\.gl(?:b|tf)$/i.test(source.filename)) await inspectMedia(bytes, source.filename, unlimitedAssets);
       file = join(work, 'source-' + source.filename);
-      await writeFile(file, Buffer.from(source.data, 'base64'), { flag: 'wx' });
+      await writeFile(file, bytes, { flag: 'wx' });
     }
     const recipe = join(work, 'scene.json');
     await writeFile(recipe, JSON.stringify({ file, root, operations, exportFbx }));
@@ -119,13 +142,16 @@ export async function runBlender(settings: AgentSettings, value: unknown, signal
     const driver = join(work, 'blender-driver.py');
     await copyFile(new URL('./blender-driver.py', import.meta.url), driver);
     try {
-      await execute(found.binary, ['--background', '--disable-autoexec', '--threads', '2',
+      const env = hosted ? { SystemRoot: process.env.SystemRoot, WINDIR: process.env.WINDIR,
+        TMP: work, TEMP: work, TMPDIR: work, BLENDER_USER_RESOURCES: work,
+        BLENDER_USER_CONFIG: work, BLENDER_USER_SCRIPTS: work } : process.env;
+      await execute(found.binary, ['--background', ...(hosted ? ['--factory-startup'] : []), '--disable-autoexec', '--threads', '2',
         '--python-exit-code', '17', '--python', driver, '--', recipe], { cwd: work, timeout: 150_000,
         killSignal: 'SIGKILL', signal, maxBuffer: 3 * 1024 ** 2, windowsHide: true,
-        env: { ...process.env, PYTHONPATH: '', PYTHONNOUSERSITE: '1' } });
+        env: { ...env, PYTHONPATH: '', PYTHONNOUSERSITE: '1' } });
     } catch {
       signal.throwIfAborted();
-      const detail = await readFile(join(work, 'failure.txt'), 'utf8').catch(() => '');
+      const detail = hosted ? '' : await readFile(join(work, 'failure.txt'), 'utf8').catch(() => '');
       throw new AppError(422, (exportFbx ? 'Blender 未能导出 FBX。' : 'Blender 未能完成建模。') + (detail || '请检查输入格式、操作及运行时限。'));
     }
     const output = async (filename: string) => {

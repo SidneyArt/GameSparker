@@ -362,9 +362,10 @@ export function VisualNoteList({ actions, notes = actions?.notes }: { actions?: 
   </div>;
 }
 
-export function AnnotationButton({ capture, actions, submitFile, disabled, initialText, importSource, openRequest }: {
+export function AnnotationButton({ capture, actions, submitFile, disabled, showUnavailable, initialText, importSource, openRequest }: {
   capture(): Promise<FrozenView> | FrozenView; actions?: AnnotationActions;
-  submitFile?(input: VisualNoteInput): Promise<void>; disabled?: boolean; initialText?: string; importSource?: string; openRequest?(): void;
+  submitFile?(input: VisualNoteInput): Promise<void>; disabled?: boolean; showUnavailable?: boolean;
+  initialText?: string; importSource?: string; openRequest?(): void;
 }) {
   const [editing, setEditing] = useState<{ view: FrozenView; actions?: AnnotationActions; submitFile?: typeof submitFile; initialText?: string }>();
   const [error, setError] = useState('');
@@ -378,7 +379,7 @@ export function AnnotationButton({ capture, actions, submitFile, disabled, initi
     let frame = requestAnimationFrame(() => { frame = requestAnimationFrame(() => openRequested(openRequest)); });
     return () => cancelAnimationFrame(frame);
   }, [openRequest, disabled, available]);
-  if (!available) return null;
+  if (!available && !showUnavailable) return null;
   async function open() {
     setError(''); setLoading(true);
     try { setEditing({ view: await capture(), actions, submitFile, initialText }); } catch (cause) { setError(describeError(cause)); }
@@ -398,11 +399,13 @@ export function AnnotationButton({ capture, actions, submitFile, disabled, initi
     } catch (cause) { setError(describeError(cause)); }
     finally { setLoading(false); }
   }
-  return <><button type="button" className="plain-icon visual-note-trigger" title={uiText("画面批注")} aria-label={uiText("画面批注")} disabled={disabled || loading} onClick={() => void open()}><Icon name="edit" /></button>
-    {importSource && <><button type="button" className="plain-icon" title={uiText("导入截图批注")} aria-label={uiText("导入截图批注")} disabled={loading} onClick={() => fileInput.current?.click()}><Icon name="upload" /></button>
-      <input ref={fileInput} hidden type="file" aria-label={uiText("选择批注截图")} accept="image/png,image/jpeg,image/webp" onChange={event => {
+  return <><button type="button" className="plain-icon visual-note-trigger" title={uiText("画面批注")} aria-label={uiText("画面批注")}
+    disabled={!available || disabled || loading} onClick={available ? () => void open() : undefined}><Icon name="edit" /></button>
+    {importSource && <><button type="button" className="plain-icon" title={uiText("导入截图批注")} aria-label={uiText("导入截图批注")}
+      disabled={!available || loading} onClick={available ? () => fileInput.current?.click() : undefined}><Icon name="upload" /></button>
+      {available && <input ref={fileInput} hidden type="file" aria-label={uiText("选择批注截图")} accept="image/png,image/jpeg,image/webp" onChange={event => {
         const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; void importImage(file);
-      }} /></>}
+      }} />}</>}
     {error && <span className="visual-note-error" role="alert">{uiText(error)}<button aria-label={uiText("关闭提示")} onClick={() => setError('')}>×</button></span>}
     {editing && <NoteEditor {...editing} close={() => setEditing(undefined)} />}</>;
 }

@@ -65,7 +65,7 @@ ${guideLines.join('\n\n')}` };
 
 const densityDescriptions: Record<WhiteboardPixelLevel, string> = { coarse: '最多 8 色', classic: '最多 16 色', detailed: '最多 48 色' };
 
-export function WhiteboardTemplatePicker({ close, apply }: { close(): void; apply(template: BoardTemplate, level: WhiteboardPixelLevel, selected: Set<string>): Promise<void> }) {
+export function WhiteboardTemplatePicker({ close, apply }: { close(): void; apply?(template: BoardTemplate, level: WhiteboardPixelLevel, selected: Set<string>): Promise<void> }) {
   useLanguage();
   const [mediaFilter, setMediaFilter] = useState<'all' | 'image' | 'model3d' | 'video' | 'audio' | 'text'>('all');
   const [category, setCategory] = useState<BoardTemplate>();
@@ -76,21 +76,29 @@ export function WhiteboardTemplatePicker({ close, apply }: { close(): void; appl
   const applying = useRef(false);
   const content = useRef<HTMLDivElement>(null);
   const galleryScroll = useRef(0);
+  const selectedCategory = useRef<BoardTemplate['id'] | undefined>(undefined);
+  const selectedCard = useRef<HTMLButtonElement>(null);
   const presets = category?.presets.filter(item => !query.trim() || `${uiText(item.name)} ${item.id}`.toLowerCase().includes(query.trim().toLowerCase()));
-  useLayoutEffect(() => { if (content.current) content.current.scrollTop = category ? 0 : galleryScroll.current; }, [category]);
+  useLayoutEffect(() => {
+    const body = content.current;
+    if (!body) return;
+    body.scrollTop = category ? 0 : galleryScroll.current;
+    (category ? body : selectedCard.current)?.focus({ preventScroll: true });
+  }, [category]);
   function choose(template: BoardTemplate) {
     galleryScroll.current = content.current?.scrollTop ?? 0;
+    selectedCategory.current = template.id;
     setCategory(template); setQuery(''); setError(''); setSelected(new Set(template.presets.map(preset => preset.id)));
   }
   async function insert() {
-    if (!category || !selected.size || applying.current) return;
+    if (!apply || !category || !selected.size || applying.current) return;
     applying.current = true; setBusy(true); setError('');
     try { await apply(category, level, selected); close(); }
     catch (cause) { setError(describeError(cause)); }
     finally { applying.current = false; setBusy(false); }
   }
   return <BoardDialog title={uiText(category?.name ?? '素材模板')} className="wb-template-dialog" close={() => { if (!busy) close(); }}>
-    <div ref={content} className="wb-workflow-body">
+    <div ref={content} className="wb-workflow-body" tabIndex={-1}>
       {!category ? <>
         <div className="wb-template-media-filters" role="group" aria-label={uiText('素材类型')}>
           {([['all', '全部'], ['image', '2D'], ['model3d', '3D'], ['video', '视频'], ['audio', '音频'], ['text', '文字']] as const)
@@ -99,7 +107,8 @@ export function WhiteboardTemplatePicker({ close, apply }: { close(): void; appl
         <div className="wb-template-gallery">{boardTemplateCatalog.filter((template: BoardTemplate) => {
           const tool = template.tool ?? 'image';
           return mediaFilter === 'all' || (mediaFilter === 'audio' ? ['music', 'sound', 'speech'].includes(tool) : tool === mediaFilter);
-        }).map(template => <button type="button" key={template.id} onClick={() => choose(template)}>
+        }).map(template => <button type="button" key={template.id}
+          ref={selectedCategory.current === template.id ? selectedCard : undefined} onClick={() => choose(template)}>
         <img src={templateCover(template.id)} alt="" draggable={false} />
         <span><strong>{uiText(template.name)}</strong><small>{uiText(template.description)}</small></span>
       </button>)}</div></> : <>
@@ -126,7 +135,8 @@ export function WhiteboardTemplatePicker({ close, apply }: { close(): void; appl
     </div>
     {category && <footer className="wb-workflow-footer">
       <button type="button" disabled={busy} onClick={() => setCategory(undefined)}><Icon name="arrow" className="wb-back-icon" />{uiText('返回模板')}</button>
-      <button type="button" className="primary" disabled={busy || !selected.size} onClick={() => void insert()}>
+      <button type="button" className="primary" disabled={!apply || busy || !selected.size}
+        title={!apply ? uiText('当前工程处于只读状态。') : undefined} onClick={apply ? () => void insert() : undefined}>
         <Icon name="plus" />{busy ? uiText('正在添加模板…') : uiText('添加 {0} 个预设到白板', selected.size)}</button>
     </footer>}
   </BoardDialog>;

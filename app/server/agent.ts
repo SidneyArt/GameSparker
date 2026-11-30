@@ -1,10 +1,10 @@
 import { generatedAssets } from './agent-generated-assets.ts';
 import { conversationHistory, historyRuns, visibleHistoryRuns } from './agent-history.ts';
 import { assetSizePolicy, unlimitedAssetBytes } from './asset-size-policy.ts';
-import { blenderAssetData, decodeBlenderResult, listBlenderInputs, probeBlender, runBlender } from './blender.ts';
+import { blenderAssetData, decodeBlenderResult, listBlenderInputs, probeBlender, probeHostedBlender, runBlender } from './blender.ts';
 import { inspectMedia, modelSceneTerms } from './media.ts';
 import { validProjectNamePart } from '../shared/project-paths.ts';
-import type { BlenderFileFormat, BlenderModel, BlenderOverwriteTarget, BlenderSavedFiles, BuiltinPluginId, Project } from '../shared/contracts.ts';
+import type { BlenderFileFormat, BlenderModel, BlenderOverwriteTarget, BlenderSavedFiles, BuiltinPluginId, Project, ProjectLocation } from '../shared/contracts.ts';
 import { currentSavedPath, saveBlenderAssets, saveBlenderFiles } from './library.ts';
 import { remoteImageService } from './host-model-runtime.ts';
 import { copyCandidateNotes, visualImage } from './visual-annotations.ts';
@@ -29,6 +29,7 @@ import { agentSessionActivity } from '../shared/agent-activity.ts';
 import { mergeSubagents } from '../shared/agent-progress.ts';
 import { requireProject } from './access.ts';
 import { agentRepository } from './agent-library-operations.ts';
+import type { AgentRepositoryQuery } from './host-directory.ts';
 import { AppError } from './config.ts';
 import type { Config, ModelConfig } from './config.ts';
 import type { Executor } from './database.ts';
@@ -43,6 +44,7 @@ import { remoteAgentCapabilities, remoteAgentDestination, remoteAgentRevision, r
 import type { RemoteAgentDescription, RemoteRunProfile } from './agent-host.ts';
 import { RemoteAgentTransport } from './remote-agent-transport.ts';
 import { CodexRuntime, codexGoalSchema } from './codex-runtime.ts';
+import type { StudioSkills } from './studio-skills.ts';
 import { maxTurnSubagents, subagentSnapshot } from './codex-subagents.ts';
 import { AcpRuntime } from './acp-runtime.ts';
 import type { CodexCheckpoint, CodexTurnImage } from './codex-runtime.ts';
@@ -268,26 +270,34 @@ async function validateRunPlugin(plugin: BuiltinPluginId, project: Project, conf
   if (remote) {
     if (!remote.description.blender) throw new AppError(503, '执行主机的 Blender 未就绪，请检查插件设置。');
   } else {
-    const status = await probeBlender(settings.blender());
+    const status = settings.hostedBlender === undefined ? await probeBlender(settings.blender()) : await probeHostedBlender(settings);
     if (!status.available) throw new AppError(503, status.detail);
   }
 }
 
-function validateRunSkill(config: Config, login: string, runner: Runner, imageTask?: ImageTask | null, remote?: RemoteRunProfile) {
+async function validateRunSkill(config: Config, login: string, runner: Runner, imageTask: ImageTask | null | undefined,
+  remote: RemoteRunProfile | undefined, id: string, studio?: StudioSkills, resolve = false) {
+  if (studio) {
+    if (!isBuiltinRunner(runner) || imageTask) throw new AppError(409, '请在 Game Sparker Agent 对话中使用此技能。');
+    if (resolve) return studio.select(id);
+    await studio.requireEnabled(id);
+    return;
+  }
   if (config.trial || login !== config.owner) throw new AppError(403, '只有私有工作区管理员可以使用主机技能。');
   if (runner !== 'codex' || imageTask) throw new AppError(409, '此技能需要在 Codex 会话中使用。');
   if (remote && !remote.description.codex.skills) throw new AppError(409, '请更新执行主机上的 GameSparker 后使用技能。');
 }
 
 const planTools = new Set(['find_assets', 'open_asset', 'get_asset_version', 'read_attachment', 'read_previous_game',
-  'list_generated_outputs', 'read_generated_output', 'list_project_tags', 'list_asset_versions', 'list_model_files', 'inspect_repository', 'browser_snapshot', 'browser_screenshot', 'browser_list_devices']);
+  'list_generated_outputs', 'read_generated_output', 'list_project_tags', 'list_asset_versions', 'list_model_files', 'inspect_repository', 'browser_snapshot', 'browser_screenshot', 'browser_list_devices', 'read_skill_file']);
 const planInstructions = '你在 GameSparker 的计划模式。先检查已有资料与相关文件，再用 Markdown 给出实施步骤和验证方式。'
   + '工具仅用于读取。不要编辑文件、生成资源、启动工作流或改变外部状态。缺少关键信息时在回复中直接提问，等用户继续。';
 
 export async function enqueueRun(pool: pg.Pool, projectId: string, login: string, conversationId: string, id: string,
   prompt: string, references: Reference[], imageTask: ImageTask | undefined, config: Config, settings: AgentSettings,
   candidateReference?: CandidateReference, markdownSelection?: MarkdownSelection, attachmentInput: AttachmentInput = [],
-  conversationQuotes: ConversationQuote[] = [], remote?: RemoteRunProfile, plugin?: BuiltinPluginId, skillId?: string, queue = false, goalAction?: AgentRun['goalAction']) {
+  conversationQuotes: ConversationQuote[] = [], remote?: RemoteRunProfile, plugin?: BuiltinPluginId, skillId?: string, queue = false,
+  goalAction?: AgentRun['goalAction'], studioSkills?: StudioSkills) {
   const referenceCount = references.length + attachmentInput.length + Number(Boolean(candidateReference));
   if (referenceCount > maxAgentReferences) throw new AppError(400, '每轮最多添加六个引用或附件。');
   const attachments = await prepareAttachments(attachmentInput, projectId, id, login, Boolean(config.desktopWorkspaceToken) || unlimitedAssetBytes());
@@ -331,7 +341,7 @@ export async function enqueueRun(pool: pg.Pool, projectId: string, login: string
       if (pendingGoal.rowCount) throw new AppError(409, '此目标已在执行或排队。');
     }
     if (planMode && imageTask) throw new AppError(409, '请关闭计划模式后使用图像模板。');
-    if (skillId) validateRunSkill(config, login, runner, imageTask, remote);
+    if (skillId) await validateRunSkill(config, login, runner, imageTask, remote, skillId, studioSkills);
     const permissionMode = imageTask || planMode ? 'default' : executionPermission(config, login, runner, conversation.permissionMode, remote) ?? 'default';
     const selected = !isBuiltinRunner(runner) ? null : conversation.builtinModel ?? (remote
       ? remote.description[runner]?.id ?? runner : settings.builtinDefault(runner));
@@ -397,7 +407,8 @@ export async function enqueueRun(pool: pg.Pool, projectId: string, login: string
 }
 
 export async function editLatestRun(pool: pg.Pool, projectId: string, login: string, conversationId: string, sourceId: string, id: string,
-  prompt: string, config: Config, settings: AgentSettings, remote?: RemoteRunProfile, pluginOverride?: BuiltinPluginId | null, skillOverride?: string | null) {
+  prompt: string, config: Config, settings: AgentSettings, remote?: RemoteRunProfile, pluginOverride?: BuiltinPluginId | null,
+  skillOverride?: string | null, studioSkills?: StudioSkills) {
   return transaction(pool, async db => {
     if (config.trial) await db.query('SELECT id FROM projects WHERE id=$1 FOR UPDATE', [projectId]);
     const conversation = (await db.query<Pick<Conversation, 'runner' | 'archived' | 'permissionMode'> & { piSession: string | null; piConnection: string | null }>(`
@@ -425,7 +436,7 @@ export async function editLatestRun(pool: pg.Pool, projectId: string, login: str
     const plugin = pluginOverride === undefined ? source.plugin : pluginOverride;
     if (plugin) await validateRunPlugin(plugin, await requireProject(db, projectId, login, 'owner'), config, settings, remote, source.imageTask);
     const skillId = skillOverride === undefined ? source.skillId : skillOverride;
-    if (skillId) validateRunSkill(config, login, source.runner, source.imageTask, remote);
+    if (skillId) await validateRunSkill(config, login, source.runner, source.imageTask, remote, skillId, studioSkills);
     const snapshot = source.references.map(ref => ref.external ? { ...ref, attachmentRunId: ref.attachmentRunId ?? source.id } : ref);
     const permissionMode = source.imageTask || source.planMode || source.runner !== conversation.runner ? 'default'
       : executionPermission(config, login, source.runner, conversation.permissionMode, remote) ?? 'default';
@@ -469,6 +480,7 @@ interface WorkItem extends AgentRun {
   requestedAcpEffort: string | null;
   supersedesRunId: string | null;
   forkRunId: string | null;
+  projectLocation: ProjectLocation | null;
 }
 
 interface RemoteTurn {
@@ -501,6 +513,12 @@ type AdmittedRun = {
   expires?: number;
 };
 type RunScope = { projectId: string; login: string };
+export interface AgentOwnerRuntime {
+  run<T>(login: string, work: () => T, destination?: string): T;
+  settings(login: string, location?: ProjectLocation | null): Promise<AgentSettings>;
+  skills?(login: string, location?: ProjectLocation | null): StudioSkills;
+  repository?(project: Project, login: string, query: AgentRepositoryQuery, offset?: number): Promise<unknown>;
+}
 type SteeringInput = { id: string; prompt: string } | { queuedRunId: string };
 
 async function requireQueuedRun(db: Executor, { projectId, login }: RunScope, id: string) {
@@ -515,6 +533,7 @@ export class AgentWorker {
   readonly config: Config;
   readonly onError: (error: unknown) => void;
   private readonly settings: AgentSettings;
+  private readonly ownerRuntime?: AgentOwnerRuntime;
   private active = new Map<string, ActiveRun>();
   private readonly progressEvents = new EventEmitter().setMaxListeners(0);
   private stopping = false;
@@ -527,11 +546,13 @@ export class AgentWorker {
   readonly browsers = new AgentBrowsers();
   readonly desktopAgents = new DesktopAgents();
 
-  constructor(db: pg.Pool, files: FileObjects, config: Config, settings: AgentSettings, onError: (error: unknown) => void) {
+  constructor(db: pg.Pool, files: FileObjects, config: Config, settings: AgentSettings, onError: (error: unknown) => void,
+    ownerRuntime?: AgentOwnerRuntime) {
     this.db = db;
     this.files = files;
     this.config = config;
     this.settings = settings;
+    this.ownerRuntime = ownerRuntime;
     this.onError = onError;
     this.codex = new CodexRuntime(config, join(config.dataDir, 'agent-sessions'));
     this.acp = new AcpRuntime(config.dataDir, () => settings.deepseekHarnessKey(), false, () => settings.enabledMcpServers());
@@ -731,7 +752,7 @@ export class AgentWorker {
     return readOutputFile(this.candidateDirectory(run.id, output?.id), 'model.' + format, expected);
   }
 
-  async prepareBlenderFbx(run: AgentRun, project: Project, localExport?: string, outputId?: string) {
+  async prepareBlenderFbx(run: AgentRun, project: Project, localExport?: string, outputId?: string, settings = this.settings) {
     const output = selectOutput(run, 'model', outputId);
     const candidate = output?.model ?? run.blenderModel;
     if (this.config.trial) throw new AppError(403, '试用工程无法导出 FBX。');
@@ -743,12 +764,12 @@ export class AgentWorker {
 
     let data = localExport;
     if (!data) {
-      const destination = remoteAgentDestination(this.config, project.location);
+      const destination = this.ownerRuntime ? undefined : remoteAgentDestination(this.config, project.location);
       const signal = AbortSignal.timeout(180_000);
       const source = { filename: 'original.blend', data: (await this.readBlender(run, 'blend', output?.id)).toString('base64') };
       const params = { source, operations: [], exportFbx: true };
       const result = destination ? await this.remoteAgents.request<{ fbx?: string }>(destination, 'blender', params, { signal })
-        : await runBlender(this.settings, params, signal, Boolean(this.config.desktopWorkspaceToken) || unlimitedAssetBytes());
+        : await runBlender(settings, params, signal, Boolean(this.config.desktopWorkspaceToken) || unlimitedAssetBytes());
       data = result.fbx;
     }
     if (!data || !blenderAssetData(Boolean(this.config.desktopWorkspaceToken) || unlimitedAssetBytes()).safeParse(data).success) throw new AppError(422, '执行主机未返回有效的 FBX 文件。');
@@ -781,7 +802,8 @@ export class AgentWorker {
     if (format) {
       let bytes: Buffer;
       if (format === 'fbx' && !model.fbx) {
-        const fbx = await this.prepareBlenderFbx(run, project, undefined, output?.id);
+        const settings = this.ownerRuntime ? await this.ownerRuntime.settings(actor, project.location) : this.settings;
+        const fbx = await this.prepareBlenderFbx(run, project, undefined, output?.id, settings);
         if (!fbx) throw new AppError(409, '请在绑定本机工程的桌面客户端里导出 FBX。');
         bytes = await readOutputFile(this.candidateDirectory(run.id, output?.id), 'model.fbx', fbx.sha256);
       } else bytes = await this.readBlender(run, format, output?.id);
@@ -917,9 +939,9 @@ export class AgentWorker {
           AND (p.state='running' OR p.state='queued' AND (p.created_at,p.id)<(r.created_at,r.id)))
       ORDER BY r.created_at,r.id FOR UPDATE OF r SKIP LOCKED LIMIT 1
     ) UPDATE agent_runs r SET state='running',started_at=now(),queued_by_user=false,updated_at=now() FROM next,
-      conversations c LEFT JOIN trial_workspaces t ON t.project_id=c.project_id
+      conversations c JOIN projects p ON p.id=c.project_id LEFT JOIN trial_workspaces t ON t.project_id=c.project_id
       WHERE r.id=next.id AND c.id=r.conversation_id
-      RETURNING ${runFields},r.desktop_agent AS "desktopAgent",r.unlimited_assets AS "unlimitedAssets",c.project_id AS "projectId",c.login,t.expires_at AS "expiresAt",r.stage_bytes::float8 AS "stageBytes",
+      RETURNING ${runFields},r.desktop_agent AS "desktopAgent",r.unlimited_assets AS "unlimitedAssets",c.project_id AS "projectId",p.location AS "projectLocation",c.login,t.expires_at AS "expiresAt",r.stage_bytes::float8 AS "stageBytes",
         r.requested_model AS "requestedModel",r.requested_codex_preferences AS "requestedCodexPreferences",
         r.requested_acp_effort AS "requestedAcpEffort",r.supersedes_run_id AS "supersedesRunId",
         r.requested_connection AS "requestedConnection",c.pi_session AS "piSession",c.pi_connection AS "piConnection",
@@ -948,8 +970,10 @@ export class AgentWorker {
       if (!next) return;
       if (this.stopping) next.running.controller.abort();
       // The database admits only the first eligible turn in each conversation.
-      void assetSizePolicy.run(!this.config.trial && (Boolean(this.config.desktopWorkspaceToken) || next.item.unlimitedAssets),
-        () => this.execute(next)).catch(this.onError);
+      const execute = () => assetSizePolicy.run(!this.config.trial && (Boolean(this.config.desktopWorkspaceToken) || next.item.unlimitedAssets),
+        () => this.execute(next));
+      const host = next.item.projectLocation?.host;
+      void (this.ownerRuntime ? this.ownerRuntime.run(next.item.login, execute, host?.kind === 'ssh' ? host.destination : undefined) : execute()).catch(this.onError);
     }
   }
 
@@ -991,19 +1015,26 @@ export class AgentWorker {
       if (this.stopping || (await getRun(this.db, item.projectId, item.login, item.id)).status !== 'running') controller.abort();
       signal.throwIfAborted();
       const project = await requireProject(this.db, item.projectId, item.login, 'owner');
+      if (this.ownerRuntime && !isDeepStrictEqual(item.projectLocation?.host, project.location?.host)) {
+        throw new AppError(409, '工程主机已变化，请重新发送。');
+      }
+      const settings = this.ownerRuntime ? await this.ownerRuntime.settings(item.login, project.location) : this.settings;
+      const runConfig = this.ownerRuntime ? { ...this.config, imageLocalUrl: settings.image().url || undefined, vision: settings.vision() } : this.config;
       const versioned = projectUsesVersions(project);
       if (item.desktopAgent !== projectRunsOnDesktop(project)) throw desktopAgentUnavailable();
       const desktop = item.desktopAgent ? this.desktopAgents.get(item.id, item) : undefined;
       const remote = desktop ? await desktop.profile()
-        : await this.remoteProfile(remoteAgentDestination(this.config, project.location), signal);
-      if (item.plugin) await validateRunPlugin(item.plugin, project, this.config, this.settings, remote, item.imageTask);
-      if (item.skillId) validateRunSkill(this.config, item.login, item.runner, item.imageTask, remote);
+        : this.ownerRuntime ? undefined : await this.remoteProfile(remoteAgentDestination(this.config, project.location), signal);
+      if (item.plugin) await validateRunPlugin(item.plugin, project, this.config, settings, remote, item.imageTask);
+      const skill = item.skillId ? await validateRunSkill(this.config, item.login, item.runner, item.imageTask, remote,
+        item.skillId, this.ownerRuntime?.skills?.(item.login, project.location), true) : undefined;
       const planMode = item.planMode === true;
       const transport = remote?.transport ?? this.remoteAgents;
       const permissionMode = item.imageTask || planMode ? undefined : executionPermission(this.config, item.login, item.runner, item.permissionMode, remote);
       const projectDirectory = permissionMode || ((planMode || item.skillId) && item.login === this.config.owner)
         ? projectExecutionPath(project.location, this.config.localMode) : undefined;
-      const canGenerate = !planMode && (remote ? Boolean(remote.description.localImage?.available || remote.description.codexImage && remote.description.codex.available) : workspaceCanGenerate);
+      const canGenerate = !planMode && (remote ? Boolean(remote.description.localImage?.available || remote.description.codexImage && remote.description.codex.available)
+        : this.ownerRuntime ? Boolean(runConfig.imageLocalUrl) : workspaceCanGenerate);
       const imageHost = remote && remoteImageService(transport, remote.destination);
       const stage = await AgentStage.prepare(this.directory(item.id), item.references, this.files, this.config.trial ? item.stageBytes : undefined,
         async (id, outputId) => this.readCandidate(await getRun(this.db, item.projectId, item.login, id), outputId),
@@ -1082,12 +1113,12 @@ export class AgentWorker {
       if (item.imageTask) {
         const excerpts = conversationContext + markdownQuoteContext(item.markdownQuote, versioned) + attachmentAnnotationContext(item.references);
         const prompt = excerpts ? excerpts + '本轮需求：' + item.prompt : item.prompt;
-        await runImageTask(this.config, item.imageTask, prompt, stage, originalUrl, signal, sink, async image => {
+        await runImageTask(runConfig, item.imageTask, prompt, stage, originalUrl, signal, sink, async image => {
           await this.db.query("UPDATE agent_runs SET image_generation=$2,model=$3 WHERE id=$1 AND state='running'", [item.id, image, image.model]);
         }, charge, imageHost);
       } else {
-        const model = remote ? remoteModel(remote, item.runner, item.builtinModel) : this.settings.model(item.runner, item.builtinModel);
-        const custom = Boolean(remote) || this.settings.isCustom(item.runner, item.builtinModel);
+        const model = remote ? remoteModel(remote, item.runner, item.builtinModel) : settings.model(item.runner, item.builtinModel);
+        const custom = Boolean(remote) || settings.isCustom(item.runner, item.builtinModel);
         revision = remote ? remoteAgentRevision(remote, item.runner, item.builtinModel) : model ? connectionRevision(model) : undefined;
         if (item.requestedConnection && item.requestedConnection !== revision) throw new AppError(409, 'Agent 接入已更新，请重新发送。');
         const compact = Boolean(model?.maxReferences);
@@ -1107,7 +1138,8 @@ export class AgentWorker {
         const blenderEnabled = item.plugin === 'blender';
         const instructions = (planMode ? planInstructions :
           workspaceInstructions(canGenerate, nativeImage, true, versioned, Boolean(browser), Boolean(permissionMode))
-            + (blenderEnabled ? '\n用户本轮选择了 Blender 插件。用 list_model_files 查找工程里的模型及依赖，再用 blender_model 建模。完成后保存 GLB 和可编辑的 Blender 工程。更新工程里已有的模型时，使用 save_generated_outputs 指定 GLB 和 Blender 原工程各自的准确目标。' : ''));
+            + (blenderEnabled ? '\n用户本轮选择了 Blender 插件。' + (project.location || settings.hostedBlender !== undefined ? '用 list_model_files 查找工程里的模型。' : '')
+              + '用 blender_model 建模。完成后保存 GLB 和可编辑的 Blender 工程。更新工程里已有的模型时，使用 save_generated_outputs 指定 GLB 和 Blender 原工程各自的准确目标。' : ''));
         const previousOutput = async (kind: 'game' | 'model', outputId?: string, runId?: string) => {
           const legacy = kind === 'game' ? 'html_game' : 'blender_model';
           return (await this.db.query<AgentRun>(`${conversationHistory} SELECT ${runFields} ${visibleHistoryRuns}
@@ -1128,21 +1160,25 @@ export class AgentWorker {
           const end = Math.min(offset + 8000, source.length);
           return { filename: game.filename, outputId: prior?.id, html: source.slice(offset, end), nextOffset: end < source.length ? end : undefined };
         }, {
+          readSkillFile: skill?.read,
           runId: item.id,
           gameSource: () => gameSource,
           manageAssets: !desktop || desktop.canManageLibrary ? { runId: item.id, changeDesktop: desktop
             ? change => desktop.request<void>(desktop.destination, 'changeAsset', change, { signal }) : undefined } : undefined,
-          repository: !this.config.trial && (desktop ? desktop.canManageLibrary : project.location?.host.kind === 'ssh')
+          repository: !this.config.trial && (desktop ? desktop.canManageLibrary
+            : project.location?.host.kind === 'ssh' || !project.location && this.ownerRuntime?.repository)
             ? async (query, offset) => {
               const current = await requireProject(this.db, item.projectId, item.login, 'owner');
               if (!isDeepStrictEqual(current.location, project.location)) throw new AppError(409, '工程目录或版本管理设置已变化，请重新发送。');
+              if (!current.location && this.ownerRuntime?.repository) return this.ownerRuntime.repository(current, item.login, query, offset);
               return agentRepository(current.location, query, desktop
                 ? (provider, operation) => desktop.request(desktop.destination, 'repository', { provider, query: operation }, { signal }) : undefined, offset);
             } : undefined,
           blender: blenderEnabled ? {
-            list: project.location ? async input => {
+            libraryInputs: settings.hostedBlender !== undefined,
+            list: project.location && settings.hostedBlender === undefined ? async input => {
               const params = { ...input, projectDirectory: projectExecutionPath(project.location, this.config.localMode) };
-              return remote ? transport.request(remote.destination, 'blenderList', params, { signal }) : listBlenderInputs(this.settings, params);
+              return remote ? transport.request(remote.destination, 'blenderList', params, { signal }) : listBlenderInputs(settings, params);
             } : undefined,
             build: async (input, source) => {
               if (!validProjectNamePart(input.filename) || !/\.glb$/i.test(input.filename)) throw new AppError(400, '请指定 GLB 文件名。');
@@ -1160,7 +1196,7 @@ export class AgentWorker {
               const params = { projectDirectory: projectExecutionPath(project.location, this.config.localMode),
                 projectPath: input.projectPath, source, operations: input.operations };
               const result = await decodeBlenderResult(remote ? await transport.request(remote.destination, 'blender', params, { signal })
-                : await runBlender(this.settings, params, signal, stage.unlimitedAssets), stage.unlimitedAssets);
+                : await runBlender(settings, params, signal, stage.unlimitedAssets), stage.unlimitedAssets);
               signal.throwIfAborted();
               const model = { filename: input.filename, sha256: result.glbInfo.sha256, bytes: result.glb.length,
                 blendSha256: result.blendInfo.sha256, blendBytes: result.blend.length };
@@ -1175,23 +1211,32 @@ export class AgentWorker {
             const source = request.versionId ? stage.lookup(request.versionId) : undefined;
             const candidateSource = imageSource(source);
             const codexImage = remote ? remote.description.codexImage && remote.description.codex.available : this.config.codexImage;
-            const localImage = remote ? remote.description.localImage?.available : this.config.imageLocalUrl;
+            const localImage = remote ? remote.description.localImage?.available : runConfig.imageLocalUrl;
             const result = await recordImageOutput(stage, runUrl, request.filename ?? imageName(), async (output, url) => {
               if (codexImage && (!model || !localImage)) return runCodexChatImage(this.config, output, request, url, signal, sink, imageHost);
               let generation: ImageGeneration | undefined;
-              await runLocalChatImage(this.config, output, request, url, signal, sink, async image => { generation = image; }, charge, imageHost);
+              await runLocalChatImage(runConfig, output, request, url, signal, sink, async image => { generation = image; }, charge, imageHost);
               if (!generation) throw new AppError(422, '没有可用的生成图像。');
               return generation;
             }, candidateSource, request.temporary);
             return { outputId: result.id, filename: result.image.filename, sha256: result.image.sha256 };
           },
           browser: browser && {
+            documentsOnly: Boolean(this.ownerRuntime),
             run: command => browser.execute(command, signal),
             game: async outputId => {
               const draft = findOutput(stage.outputs, 'game', outputId);
               const previous = draft ? undefined : await previousOutput('game', outputId);
               const selected = draft ?? (previous && selectOutput(previous, 'game', outputId));
               const game = selected?.game ?? previous?.htmlGame;
+              if (!game && !outputId && this.ownerRuntime) {
+                const { rows: [entry] } = await this.db.query<Reference & { filename: string }>(`SELECT a.id AS "assetId",v.id AS "versionId",v.filename
+                  FROM assets a JOIN asset_versions v ON a.latest_id=v.id JOIN file_objects f ON f.sha256=v.sha256
+                  WHERE a.project_id=$1 AND a.deleted_at IS NULL AND NOT a.host_missing AND COALESCE(v.mime,f.mime)='text/html'
+                  ORDER BY (v.filename='index.html' AND a.folder='') DESC,a.updated_at DESC LIMIT 1`, [item.projectId]);
+                if (entry) return { filename: entry.filename,
+                  previewUrl: `/api/projects/${item.projectId}/assets/${entry.assetId}/versions/${entry.versionId}/html-preview` };
+              }
               if (!game) throw new AppError(404, '当前会话没有可试玩的游戏。请先生成 HTML。');
               return { filename: game.filename, previewUrl: `/api/projects/${item.projectId}/runs/${previous?.id ?? item.id}/html-game`
                 + outputQuery(selected?.id, { revision: game.sha256 }) };
@@ -1216,7 +1261,9 @@ export class AgentWorker {
         await refreshHostCatalog(this.db, item.projectId);
         const assetCount = await projectAssetCount(this.db, item.projectId);
         const referenceContext = (blenderEnabled ? (planMode ? '用户希望使用 Blender 实施计划。\n\n' : '本轮使用 Blender 插件，请调用 blender_model 完成建模。\n\n') : '')
-          + await stage.attachmentContext() + conversationContext;
+          + await stage.attachmentContext() + conversationContext
+          + (skill ? '\n用户为本轮选择了以下技能。使用它完成本轮需求，需要更多内容时用 read_skill_file 按相对路径读取。\n'
+            + JSON.stringify({ name: skill.skill.name, files: skill.files, ...skill.instruction }) : '');
         const promptWith = (messages: ReturnType<typeof history>) =>
           turnPrompt(item.prompt, item.references, assetCount, messages, item.markdownQuote, referenceContext, versioned);
         const contextWith = (messages: ReturnType<typeof history>) =>
@@ -1349,7 +1396,7 @@ export class AgentWorker {
             await recordNativeImage({ ...result.image, bytes: decodeImageBytes(result.image.bytes, stage.unlimitedAssets), model: result.model ?? 'Codex Image' });
           }
         } else if (isAcpRunner(item.runner)) {
-          if (!this.settings.providerEnabled(item.runner)) throw new AppError(503, '执行主机已停用此智能体。');
+          if (!settings.providerEnabled(item.runner)) throw new AppError(503, '执行主机已停用此智能体。');
           const result = await this.acp.run(item.runner, { conversationId: item.conversationId, sessionId: acpSessionId, permissionMode, projectDirectory,
             model: item.requestedModel, effort: item.requestedAcpEffort, instructions, text: promptWith(history(recent)),
             resumeText: promptWith(transfer), images: () => stage.images(), signal, sink, tools });

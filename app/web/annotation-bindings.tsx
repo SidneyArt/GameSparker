@@ -36,8 +36,8 @@ export function useCandidateAnnotations(path: string | undefined, attach: (note:
   } };
 }
 
-export function AnnotatedHtmlBrowser({ projectId, attachNote, ...props }: ComponentProps<typeof HtmlBrowser> & {
-  projectId: string; attachNote(note: VisualNote): Promise<void>;
+export function AnnotatedHtmlBrowser({ projectId, attachNote, loadAnnotations = true, ...props }: ComponentProps<typeof HtmlBrowser> & {
+  projectId: string; attachNote(note: VisualNote): Promise<void>; loadAnnotations?: boolean;
 }) {
   const [error,setError] = useState('');
   const target = props.tab.target ?? props.tab.initial;
@@ -49,7 +49,7 @@ export function AnnotatedHtmlBrowser({ projectId, attachNote, ...props }: Compon
   const notes = path.endsWith('/html-preview') ? path.replace(/\/html-preview$/, '/visual-notes')
     : path.endsWith('/html-game') ? path.replace(/\/html-game$/, '/game/visual-notes')
       + outputQuery(params.get('output') ?? undefined, revision ? { revision } : undefined) : undefined;
-  const actions = useCandidateAnnotations(notes,attachNote,setError);
+  const actions = useCandidateAnnotations(loadAnnotations ? notes : undefined,attachNote,setError);
   return <>{props.visible && error && <small role="alert" className="error">{uiText(error)}</small>}
     <HtmlBrowser {...props} notes={actions?.notes} annotationActions={props.onAttach ? actions : undefined} /></>;
 }

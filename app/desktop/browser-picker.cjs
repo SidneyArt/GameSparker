@@ -29,22 +29,26 @@ function pickElement(label, cancelLabel) {
     overlay.append(outline, badge, hint);
     document.documentElement.append(root);
     const listen = { capture: true, signal: control.signal };
-    let pointer, frame = 0;
+    let pointer, frame = 0, finished = false;
+    function complete(result) {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      if (globalThis.gameSparkerCancelPick === cancel) delete globalThis.gameSparkerCancelPick;
+      resolve(result);
+    }
     function finish(result) {
+      if (finished) return;
       control.abort();
       cancelAnimationFrame(frame);
       root.remove();
-      function complete() {
-        clearTimeout(timer);
-        delete globalThis.gameSparkerCancelPick;
-        resolve(result);
-      }
-      if (!result) { complete(); return; }
+      if (!result) { complete(null); return; }
       // Let Chromium paint a frame without the picker before the native screenshot reads the surface.
-      frame = requestAnimationFrame(() => { frame = requestAnimationFrame(complete); });
+      frame = requestAnimationFrame(() => { frame = requestAnimationFrame(() => complete(result)); });
     }
+    const cancel = () => finish(null);
     const timer = setTimeout(() => finish(null), 120_000);
-    globalThis.gameSparkerCancelPick = () => finish(null);
+    globalThis.gameSparkerCancelPick = cancel;
     const at = event => document.elementFromPoint(event.clientX, event.clientY);
     function showHover(visible) {
       const visibility = visible ? 'visible' : 'hidden';

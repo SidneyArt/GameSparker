@@ -225,4 +225,5 @@ Game Sparker is licensed under the [Apache License 2.0](./LICENSE). Third-party 
 - [Tutorials and keyboard shortcuts](./docs/README.md)
 - [Architecture (中文)](./ARCHITECTURE.md)
 - [Windows releases and updates (中文)](./app/README.md#windows-发布与更新)
+- [Hosted web workspace and ModelScope deployment (中文)](./app/deploy/modelscope.md)
 - [Third-party assets and dependencies (中文)](./app/素材与依赖来源.md)

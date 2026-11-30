@@ -18,7 +18,13 @@ function startTemplateGuide(steps) {
       }
       .template-first-run .guide-shade {
         position: absolute;
-        background: rgb(0 0 0 / 70%);
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        pointer-events: none;
+      }
+      .template-first-run .guide-hit {
+        position: absolute;
         pointer-events: auto;
         touch-action: none;
       }
@@ -80,10 +86,13 @@ function startTemplateGuide(steps) {
         .template-first-run .guide-hand { animation: none; }
       }
     </style>
-    <div class="guide-shade guide-top" aria-hidden="true"></div>
-    <div class="guide-shade guide-bottom" aria-hidden="true"></div>
-    <div class="guide-shade guide-left" aria-hidden="true"></div>
-    <div class="guide-shade guide-right" aria-hidden="true"></div>
+    <svg class="guide-shade" aria-hidden="true">
+      <path fill="#000" fill-opacity=".7" fill-rule="evenodd"></path>
+    </svg>
+    <div class="guide-hit guide-top" aria-hidden="true"></div>
+    <div class="guide-hit guide-bottom" aria-hidden="true"></div>
+    <div class="guide-hit guide-left" aria-hidden="true"></div>
+    <div class="guide-hit guide-right" aria-hidden="true"></div>
     <div class="guide-outline" aria-hidden="true"></div>
     <canvas class="guide-hand" width="76" height="90" aria-hidden="true"></canvas>
     <p class="guide-text" role="status"></p>
@@ -104,11 +113,16 @@ function startTemplateGuide(steps) {
 
   const skip = guide.querySelector('button');
   const caption = guide.querySelector('p');
+  const shade = guide.querySelector('.guide-shade path');
   const border = guide.querySelector('.guide-outline');
   const hand = guide.querySelector('.guide-hand');
   const previousFocus = document.activeElement;
   let index = 0, frame, surface, keyboardTarget, geometry;
-  const focus = element => element?.focus({ preventScroll: true });
+  const focus = element => {
+    if (window === window.top || navigator.userActivation?.hasBeenActive) {
+      element?.focus({ preventScroll: true });
+    }
+  };
 
   function blockOutside(event) {
     if (skip.contains(event.target) || surface?.contains(event.target) ||
@@ -147,29 +161,37 @@ function startTemplateGuide(steps) {
     const bounds = target instanceof Element ? target.getBoundingClientRect() : target;
     surface = target instanceof Element ? target : step.surface;
     const control = step.control ?? surface;
-    if (!bounds || bounds.bottom <= 0 || bounds.top >= innerHeight || bounds.left >= innerWidth || bounds.right <= 0) {
-      guide.style.setProperty('--bottom', '0px');
-      border.hidden = true;
-      hand.hidden = true;
-      caption.hidden = true;
-      geometry = undefined;
+    const width = innerWidth;
+    const height = innerHeight;
+    const viewport = `M-1 -1H${width + 1}V${height + 1}H-1Z`;
+    if (!bounds || bounds.bottom <= 0 || bounds.top >= height || bounds.left >= width || bounds.right <= 0) {
+      const key = [width, height].join('/');
+      if (geometry !== key) {
+        geometry = key;
+        shade.setAttribute('d', viewport);
+        guide.style.setProperty('--bottom', '0px');
+        border.hidden = true;
+        hand.hidden = true;
+        caption.hidden = true;
+      }
       frame = requestAnimationFrame(draw);
       return;
     }
     const padding = step.padding ?? 3;
     const left = Math.max(0, Math.floor(bounds.left) - padding);
     const top = Math.max(0, Math.floor(bounds.top) - padding);
-    const right = Math.min(innerWidth, Math.ceil(bounds.right) + padding);
-    const bottom = Math.min(innerHeight, Math.ceil(bounds.bottom) + padding);
-    const key = [left, top, right, bottom, innerHeight].join('/');
+    const right = Math.min(width, Math.ceil(bounds.right) + padding);
+    const bottom = Math.min(height, Math.ceil(bounds.bottom) + padding);
+    const key = [width, height, left, top, right, bottom].join('/');
     if (geometry !== key) {
       geometry = key;
+      shade.setAttribute('d', viewport + `M${left} ${top}H${right}V${bottom}H${left}Z`);
       guide.style.setProperty('--left', left + 'px');
       guide.style.setProperty('--top', top + 'px');
       guide.style.setProperty('--right', right + 'px');
       guide.style.setProperty('--bottom', bottom + 'px');
       guide.style.setProperty('--tip-x', (left + right) / 2 + 'px');
-      guide.toggleAttribute('data-above', bottom + 94 > innerHeight && top > 90);
+      guide.toggleAttribute('data-above', bottom + 94 > height && top > 90);
       border.hidden = false;
       hand.hidden = false;
       caption.hidden = false;

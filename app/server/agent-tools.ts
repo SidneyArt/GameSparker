@@ -1,4 +1,5 @@
 import { blenderListSchema, blenderToolSchema, type BlenderToolInput } from './blender-schema.ts';
+import { hostedBlenderSource } from './blender.ts';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import type pg from 'pg';
@@ -14,8 +15,9 @@ import type { AgentStage, ImageRequest } from './agent-stage.ts';
 import type { generatedAssets } from './agent-generated-assets.ts';
 import { AppError } from './config.ts';
 import { maxImageBytes, sha256, type FileObjects } from './files.ts';
-import { commentsFor, gallery, refreshHostCatalog, listTags, loadVersion, replaceTags, saveAsset, updateAsset, versionsFor, type Upload } from './library.ts';
+import { commentsFor, findProjectFile, folderPath, gallery, refreshHostCatalog, listTags, loadVersion, replaceTags, saveAsset, updateAsset, versionsFor, type Upload } from './library.ts';
 import { maxAgentReferenceBytes, outputQuery } from '../shared/contracts.ts';
+import { maxProjectPath } from '../shared/project-paths.ts';
 import type { AgentApprovalIntent, AgentInputAnswers, AgentSubagent, Reference, ReferenceSnapshot, ToolEvent, WorkspaceAction } from '../shared/contracts.ts';
 import type { BrowserCommand, BrowserDocument, BrowserToolImage } from '../shared/browser-control.ts';
 import { imageMimes, mediaKind } from '../shared/media.ts';
@@ -60,11 +62,12 @@ const canEmbed = (mime: string) => imageMimes.includes(mime) || mediaKind(mime) 
 
 export function workspaceTools(pool: pg.Pool, files: FileObjects, projectId: string, login: string, stage: AgentStage,
   signal: AbortSignal, canGenerate: boolean, versioned: boolean, readPreviousGame: (offset: number, outputId?: string) => Promise<unknown>, options: {
-    browser?: { run(command: BrowserCommand): Promise<ToolResult>; game(outputId?: string): Promise<BrowserDocument> };
+    browser?: { documentsOnly?: boolean; run(command: BrowserCommand): Promise<ToolResult>; game(outputId?: string): Promise<BrowserDocument> };
     gameSource?(): Reference | undefined;
     manageAssets?: { runId: string; changeDesktop?(change: LibraryEntryChange): Promise<void> };
     repository?(query: AgentRepositoryQuery, offset?: number): Promise<unknown>;
     blender?: {
+      libraryInputs?: boolean;
       list?(input: Static<typeof blenderListSchema>): Promise<unknown>;
       build(input: BlenderToolInput, source?: { filename: string; data: string }): Promise<unknown>;
     };
@@ -72,6 +75,7 @@ export function workspaceTools(pool: pg.Pool, files: FileObjects, projectId: str
     writeDesktop?: Upload['writeDesktop'];
     generated?: ReturnType<typeof generatedAssets>;
     generateImage?(request: ImageRequest): Promise<unknown>;
+    readSkillFile?(path: string, offset?: number): Promise<unknown>;
   } = {}): Tool[] {
   const { browser, runId, writeDesktop } = options;
   function tool<T extends TSchema>(name: string, label: string, description: string, schema: T,
@@ -333,34 +337,88 @@ export function workspaceTools(pool: pg.Pool, files: FileObjects, projectId: str
   if (blender) {
     if (blender.list) tools.push(tool('list_model_files', '查看工程建模文件', 'List ordinary files and directories on the project host for Blender import, including unindexed inputs. Use offset for more entries.',
       blenderListSchema, async input => ({ value: await blender.list!(input) })));
-    tools.push(tool('blender_model', '用 Blender 建模', 'Create or revise a 3D scene in Blender; produces a GLB preview and editable .blend candidate. Submit independent models with distinct .glb filenames. Start empty or choose one source: projectPath, versionId, previous:true (latest draft), previousRunId (latest model of a conversation turn), or previousOutputId (one exact model candidate). Use named primitives or mesh vertices/faces, or modify/duplicate/delete by target name. Transforms are absolute, XYZ Euler rotation in degrees, color is linear RGB 0..1.',
+    if (blender.libraryInputs) tools.push(tool('list_model_files', '查看工程建模文件', 'List folders and self-contained GLB or glTF files in the current project library. Use offset for more entries.',
+      blenderListSchema, async ({ path = '', offset = 0 }) => {
+        const folder = folderPath.parse(path.replaceAll('\\', '/'));
+        const { assets, folders } = await gallery(pool, projectId);
+        if (folder && !folders.includes(folder)) throw new AppError(404, '工程文件或目录不存在。');
+        const prefix = folder ? folder + '/' : '';
+        const entries = [
+          ...folders.filter(item => item.startsWith(prefix) && item !== folder && !item.slice(prefix.length).includes('/'))
+            .map(item => ({ name: item.slice(prefix.length), directory: true })),
+          ...assets.filter(asset => asset.folder === folder && hostedBlenderSource(asset.latest.mime))
+            .map(asset => ({ name: asset.latest.filename, directory: false, versionId: asset.latest.id })),
+        ].sort((a, b) => Number(b.directory) - Number(a.directory) || a.name.localeCompare(b.name));
+        return { value: { entries: entries.slice(offset, offset + 160), nextOffset: entries.length > offset + 160 ? offset + 160 : undefined } };
+      }));
+    const sources = 'Start empty or choose one source: projectPath, versionId, previous:true (latest draft), previousRunId (latest model of a conversation turn), or previousOutputId (one exact model candidate).'
+      + (blender.libraryInputs ? ' For imported project inputs, use a GLB or glTF file with embedded textures and buffers.' : '');
+    tools.push(tool('blender_model', '用 Blender 建模', 'Create or revise a 3D scene in Blender; produces a GLB preview and editable .blend candidate. Submit independent models with distinct .glb filenames. ' + sources + ' Use named primitives or mesh vertices/faces, or modify/duplicate/delete by target name. Transforms are absolute, XYZ Euler rotation in degrees, color is linear RGB 0..1.',
       blenderToolSchema, async input => {
         if ([input.projectPath, input.versionId, input.previous, input.previousRunId, input.previousOutputId].filter(Boolean).length > 1) {
           throw new AppError(400, '请选择一个建模来源。');
         }
         let source: { filename: string; data: string } | undefined;
-        if (input.versionId) {
-          const ref = await pinAsset(input.versionId);
-          source = { filename: ref.version.filename, data: (await stage.source(input.versionId)).toString('base64') };
+        let versionId = input.versionId;
+        if (blender.libraryInputs && input.projectPath) {
+          const path = folderPath.parse(input.projectPath.replaceAll('\\', '/'));
+          versionId = (await findProjectFile(pool, projectId, path))?.versionId;
+          if (!versionId) throw new AppError(404, '工程文件或目录不存在。');
         }
-        return { value: await blender.build(input, source) };
+        if (versionId) {
+          const ref = await pinAsset(versionId);
+          if (blender.libraryInputs && !hostedBlenderSource(ref.version.mime)) {
+            throw new AppError(415, '请选择内嵌纹理和缓冲区的 GLB 或 glTF 模型。');
+          }
+          source = { filename: ref.version.filename, data: (await stage.source(versionId)).toString('base64') };
+        }
+        return { value: await blender.build(blender.libraryInputs ? { ...input, projectPath: undefined } : input, source) };
       }));
   }
+  const readSkillFile = options.readSkillFile;
+  if (readSkillFile) tools.push(tool('read_skill_file', '读取技能文件',
+    'Read an excerpt from a UTF-8 file in the skill selected by the user for this turn. Use nextOffset to continue reading.',
+    Type.Object({ path, offset: Type.Optional(Type.Integer({ minimum: 0 })) }, object),
+    async ({ path, offset }) => ({ value: await readSkillFile(path, offset) })));
   if (browser) {
     const ref = Type.String({ pattern: '^e[1-9][0-9]{0,2}$' });
     const coordinate = Type.Integer({ minimum: 0, maximum: 8192 });
     const device = Type.Union([Type.String({ minLength: 1, maxLength: 120 }), Type.Null()]);
     const orientation = Type.Optional(Type.Union([Type.Literal('portrait'), Type.Literal('landscape')]));
-    tools.push(
+    if (!browser.documentsOnly) tools.push(
       tool('browser_open', '打开网页', 'Open an HTTP(S) URL in the visible shared Agent browser tab for this conversation. Calls that interact with a page must run in order.',
         Type.Object({ url: Type.String({ minLength: 1, maxLength: 8192 }) }, object), ({ url }) => {
           const parsed = URL.parse(url);
           if (!parsed || !['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) throw new AppError(400, '请输入有效的 HTTP 或 HTTPS 网址。');
           return browser.run({ action: 'open', target: { kind: 'url', url: parsed.href } });
+        }));
+    tools.push(
+      tool('browser_open_game', '打开游戏试玩',
+        'Open an HTML document in the visible shared Agent tab. Select one of path (exact project-relative path), versionId (exact asset version), or outputId (game candidate). '
+        + (browser.documentsOnly ? 'With no selector, open the single referenced HTML, latest candidate, or project entry page.' : 'With no selector, open the single referenced HTML or latest candidate.')
+        + ' Opening resets game state.',
+        Type.Object({ outputId: Type.Optional(id), versionId: Type.Optional(id), path: Type.Optional(Type.String({ minLength: 1, maxLength: maxProjectPath + 2 })) }, object),
+        async ({ outputId, versionId, path }) => {
+          if ([outputId, versionId, path].filter(Boolean).length > 1) throw new AppError(400, '请选择一个 HTML 试玩来源。');
+          if (path) {
+            const relative = folderPath.min(1).parse(path.replaceAll('\\', '/').replace(/^(?:\/|\.\/)/, ''));
+            const match = await findProjectFile(pool, projectId, relative);
+            if (!match) throw new AppError(404, '工程中找不到该 HTML 文件。');
+            versionId = match.versionId;
+          }
+          if (!outputId && !versionId) {
+            const references = stage.references.filter(ref => !ref.external && !ref.candidateRunId && ref.version.mime === 'text/html');
+            if (references.length > 1) throw new AppError(400, '本轮引用了多个 HTML 文件，请指定要试玩的文件。');
+            versionId = references[0]?.versionId;
+          }
+          let document: BrowserDocument;
+          if (versionId) {
+            const { assetId, version } = await loadVersion(pool, projectId, { versionId });
+            if (version.mime !== 'text/html') throw new AppError(415, '浏览器页仅支持 HTML 资源。');
+            document = { filename: version.filename, previewUrl: `/api/projects/${projectId}/assets/${assetId}/versions/${version.id}/html-preview` };
+          } else document = await browser.game(outputId);
+          return browser.run({ action: 'open', target: { kind: 'document', document } });
         }),
-      tool('browser_open_game', '打开游戏试玩', 'Open an HTML candidate in the visible shared Agent tab. Pass outputId to select a specific game or omit it for the latest. Opening resets game state.',
-        Type.Object({ outputId: Type.Optional(id) }, object), async ({ outputId }) =>
-          browser.run({ action: 'open', target: { kind: 'document', document: await browser.game(outputId) } })),
       tool('browser_list_devices', '查看设备预设', 'List the shared preview’s phone, tablet and desktop presets, their viewport sizes in CSS pixels, and any simulated screen cutouts. Use the exact device names in the browser tools.',
         Type.Object({}, object), () => browser.run({ action: 'listDevices' })),
       tool('browser_set_device', '切换预览设备', 'Set the open shared preview to a named device, optionally in portrait or landscape. Use device:null for the adaptive viewport. Returns the applied viewport without reloading the page.',

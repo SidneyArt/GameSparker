@@ -8,14 +8,14 @@ import { Icon } from './workspace-chrome.tsx';
 const colors = ['#36587f', '#3b6857', '#734d65', '#67568a', '#8a5341', '#3b6571', '#735e3c', '#4a5b79'];
 const initials = new Intl.Segmenter('zh-CN', { granularity: 'grapheme' });
 
-export function ProjectIcon({ project }: { project: Project }) {
+export function ProjectIcon({ project, rail = false }: { project: Project; rail?: boolean }) {
   const initial = initials.segment(project.name.trim())[Symbol.iterator]().next().value?.segment ?? '·';
   // A random project ID gives the same color in the rail and picker after reloading.
   const color = (parseInt(project.id.slice(-4), 16) || 0) % colors.length;
   return <span className="project-icon" aria-hidden="true" style={{ backgroundColor: colors[color] }}>
     <span>{initial}</span>
     {project.iconRevision && <img key={project.iconRevision} alt="" draggable={false} decoding="async"
-      src={`/api/projects/${project.id}/preview?v=${project.iconRevision}`}
+      src={`/api/projects/${project.id}/preview?v=${project.iconRevision}${rail ? '&rail=1' : ''}`}
       onError={event => { event.currentTarget.hidden = true; }} />}
   </span>;
 }

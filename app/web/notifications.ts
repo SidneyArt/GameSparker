@@ -1,23 +1,47 @@
 import type { AgentNotificationTarget, AgentRun, Project } from '../shared/contracts.ts';
 import { runnerNames } from '../shared/contracts.ts';
 import { api } from './api.ts';
+import { readBrowserPreference, writeBrowserPreference } from './browser-preferences.ts';
 import { desktop } from './desktop.ts';
 import { uiText } from './language.ts';
 
-export type PermissionState = NotificationPermission | 'unsupported';
+export type PermissionState = NotificationPermission | 'unsupported' | 'embedded';
 const soundKey = 'gamesparker-notification-sound';
-export function notificationSound() { return localStorage.getItem(soundKey) !== 'off'; }
-export function saveNotificationSound(on: boolean) { localStorage.setItem(soundKey, on ? 'on' : 'off'); }
+const enabledKey = 'gamesparker-notification-enabled';
+export function notificationSound() { return readBrowserPreference(soundKey) !== 'off'; }
+export function saveNotificationSound(on: boolean) { writeBrowserPreference(soundKey, on ? 'on' : 'off'); }
+export function subscribeNotificationPreferences(refresh: () => void) {
+  const update = (event: StorageEvent) => {
+    if (event.key === null || event.key === soundKey || event.key === enabledKey) refresh();
+  };
+  window.addEventListener('storage', update);
+  return () => window.removeEventListener('storage', update);
+}
+
+function browserPermission(): PermissionState {
+  if (desktop || !window.isSecureContext || !('Notification' in window)) return 'unsupported';
+  try { if (window.top && window.top.location.origin !== window.location.origin) return 'embedded'; }
+  catch { return 'embedded'; }
+  return window.Notification.permission;
+}
 
 export async function notificationPermission(): Promise<PermissionState> {
   if (desktop?.notifications) return desktop.notifications.permission();
-  if (!desktop && window.isSecureContext && 'Notification' in window) return Notification.permission;
-  return 'unsupported';
+  const permission = browserPermission();
+  return permission === 'granted' && readBrowserPreference(enabledKey) === 'off' ? 'default' : permission;
 }
 
 export async function allowNotifications(enabled: boolean): Promise<PermissionState> {
   if (desktop?.notifications) return desktop.notifications.allow(enabled);
-  return Notification.requestPermission();
+  const current = browserPermission();
+  if (current !== 'default' && current !== 'granted') return current;
+  if (!enabled) {
+    writeBrowserPreference(enabledKey, 'off');
+    return 'default';
+  }
+  const permission = current === 'granted' ? current : await window.Notification.requestPermission();
+  if (permission === 'granted') writeBrowserPreference(enabledKey, 'on');
+  return permission;
 }
 
 const openListeners = new Set<(target: AgentNotificationTarget) => void>();
@@ -33,7 +57,8 @@ export function onAgentNotificationOpen(open: (target: AgentNotificationTarget) 
 export async function showNotification(title: string, body: string, target?: AgentNotificationTarget) {
   const silent = !notificationSound();
   if (desktop?.notifications) return desktop.notifications.show(title, body, silent, target);
-  const notice = new Notification(title, { body, silent, tag: target?.runId });
+  if (await notificationPermission() !== 'granted') throw new Error('请先允许桌面通知。');
+  const notice = new window.Notification(title, { body, silent, tag: target?.runId });
   notice.onclick = () => {
     window.focus();
     notice.close();
@@ -67,7 +92,9 @@ export function watchBackgroundRun(project: Pick<Project, 'id' | 'name'>, id: st
   function schedule() {
     const timer = setTimeout(async () => {
       try {
-        if (await notificationPermission() !== 'granted') { pending.delete(id); return; }
+        const permission = desktop ? await notificationPermission() : browserPermission();
+        if (pending.get(id) !== timer) return;
+        if (permission !== 'granted') { pending.delete(id); return; }
         const run = await api<AgentRun>(`/projects/${project.id}/runs/${id}`, { signal: AbortSignal.timeout(15_000) });
         if (pending.get(id) !== timer) return;
         if (run.status !== 'queued' && run.status !== 'running') {

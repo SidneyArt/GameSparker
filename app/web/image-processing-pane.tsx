@@ -204,8 +204,8 @@ async function encodeImage(result: ProcessedImage, filename: string, mime: strin
   return new File([blob], filename, { type: blob.type });
 }
 
-export function ImageProcessingPane({ tool, source: { url, filename: sourceFilename, folder, mime }, background, onBackground, canSave, save, overwrite, close, saveAsLabel }: {
-  tool: ImageTool; source: ImageSource; canSave: boolean;
+export function ImageProcessingPane({ tool, source: { url, filename: sourceFilename, folder, mime }, background, onBackground, canSave, save, overwrite, desktopPresentation, close, saveAsLabel }: {
+  tool: ImageTool; source: ImageSource; canSave: boolean; desktopPresentation?: boolean;
   background: ImageBackground; onBackground(next: ImageBackground): void;
   save(file: File, folder: string, operation: string): Promise<string>;
   saveAsLabel?: string;
@@ -480,15 +480,18 @@ export function ImageProcessingPane({ tool, source: { url, filename: sourceFilen
           </div>
         </figure>}
       </div>
-      {canSave && <footer className="pixel-art-footer">
-        <label>{uiText("新图片文件名") + " "}<input aria-label={uiText("新图片文件名")} value={filename} maxLength={226} disabled={Boolean(saving)} onChange={event => setFilename(event.target.value)} /><span>.png</span></label>
+      {(canSave || desktopPresentation) && <footer className="pixel-art-footer">
+        <label>{uiText("新图片文件名") + " "}<input aria-label={uiText("新图片文件名")} value={filename} maxLength={226}
+          disabled={!canSave || Boolean(saving)} onChange={canSave ? event => setFilename(event.target.value) : undefined} /><span>.png</span></label>
         <span className="pixel-art-folder" title={folder || uiText("项目根目录")}>
           <Icon name="folder" /><span className="truncate">{folder.split('/').at(-1) || uiText("项目根目录")}</span>
         </span>
         <div className="pixel-art-save-actions">
-          {(overwrite || !saveAsLabel) && <button type="button" disabled={!canOverwrite} title={!canKeepFormat ? uiText('请保存为带透明通道的 PNG。') : !overwrite ? uiText("请打开最新版本后再覆盖图片。") : undefined}
-            onClick={() => confirm.current?.showModal()}>{uiText("保存图片")}</button>}
-          <button type="button" className="primary" disabled={!canSaveAs} onClick={() => void saveImage('new')}>{uiText(saveAsLabel ?? "保存为新图片")}</button>
+          {(overwrite || !saveAsLabel) && <button type="button" disabled={!canOverwrite} title={!canSave ? uiText('当前工程处于只读状态。') : !canKeepFormat
+            ? uiText('请保存为带透明通道的 PNG。') : !overwrite ? uiText("请打开最新版本后再覆盖图片。") : undefined}
+            onClick={canOverwrite ? () => confirm.current?.showModal() : undefined}>{uiText("保存图片")}</button>}
+          <button type="button" className="primary" title={!canSave ? uiText('当前工程处于只读状态。') : undefined} disabled={!canSaveAs}
+            onClick={canSaveAs ? () => void saveImage('new') : undefined}>{uiText(saveAsLabel ?? "保存为新图片")}</button>
         </div>
       </footer>}
       {canSave && <dialog className="modal pixel-art-save-confirm" ref={confirm} aria-labelledby={confirmTitle} aria-describedby={confirmDescription}>

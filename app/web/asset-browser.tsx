@@ -5,6 +5,7 @@ import type { Asset, Gallery, Reference, Tag, Version } from '../shared/contract
 import { mediaKind, mediaLabels, mimeNames } from '../shared/media.ts';
 import { maxProjectPath, validProjectNamePart } from '../shared/project-paths.ts';
 import { api, apiList, describeError } from './api.ts';
+import { readBrowserPreference, writeBrowserPreference } from './browser-preferences.ts';
 import type { OpenAssetMenu } from './asset-context-menu.tsx';
 import { AssetDragSource } from './asset-file-drag.tsx';
 import { assetDragMime, assetDropReferences, hasAssetDrag } from './asset-drop.ts';
@@ -170,6 +171,7 @@ interface DirectoryProps {
   folder: string | null;
   reveal?: { folder?: string };
   enabled: boolean;
+  desktopPresentation?: boolean;
   busy: boolean;
   compact: boolean;
   onScope(scope: AssetScope): void;
@@ -206,7 +208,7 @@ function useDirectorySection(key: string, initialHeight: number) {
 
 const parentFolder = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf('/')));
 
-export function AssetDirectory({ gallery, rootName, favorites, favoriteFolders, shortcuts, selectedAssetIds, openAssetShortcut, recent, scope, folder, reveal, enabled, busy, compact, onScope, onFolder,
+export function AssetDirectory({ gallery, rootName, favorites, favoriteFolders, shortcuts, selectedAssetIds, openAssetShortcut, recent, scope, folder, reveal, enabled, desktopPresentation, busy, compact, onScope, onFolder,
   onOpenFavoriteFolder, onToggleFavoriteFolder, onShowFavoriteFolders, onContext, onImport, onImportFolder,
   onVersionFolders, onFolderAdd, onFolderDrop }: DirectoryProps) {
   const [closed, setClosed] = useState(() => new Map<string, boolean>());
@@ -341,8 +343,11 @@ export function AssetDirectory({ gallery, rootName, favorites, favoriteFolders, 
     return () => { cancelAnimationFrame(frame); animation?.cancel(); };
   }, [reveal, revealIndex]);
   const navCounts = { all: gallery.assets.length, favorites, recent };
+  const showWriteActions = enabled || desktopPresentation;
+  const readOnlyTitle = enabled ? undefined : uiText('当前工程处于只读状态。');
+  const importDisabled = !enabled || busy;
   async function submitFolder() {
-    if (!folderDraft || creatingFolder) return;
+    if (!enabled || !folderDraft || creatingFolder) return;
     const name = folderDraft.name.trim();
     const path = folderDraft.parent ? folderDraft.parent + '/' + name : name;
     const error = !validProjectNamePart(name) || path.length > maxProjectPath
@@ -386,8 +391,8 @@ export function AssetDirectory({ gallery, rootName, favorites, favoriteFolders, 
           }}><Icon name="folder" /><span className="truncate">{name}</span></button>
         <span className="directory-row-end">
           <small>{tree?.counts.get(path) ?? 0}</small>
-          {enabled && <button type="button" className="plain-icon directory-add" aria-label={uiText("在 {0} 下新建文件夹", name)}
-            title={uiText("新建子文件夹")} disabled={!canAdd} onClick={addFolder}><Icon name="plus" /></button>}
+          {showWriteActions && <button type="button" className="plain-icon directory-add" aria-label={uiText("在 {0} 下新建文件夹", name)}
+            title={readOnlyTitle ?? uiText("新建子文件夹")} disabled={!canAdd} onClick={canAdd ? addFolder : undefined}><Icon name="plus" /></button>}
         </span>
       </div>
       {addingHere && <form ref={folderForm} className="directory-folder-form" style={{ '--depth': depth + 1 } as CSSProperties}
@@ -410,12 +415,13 @@ export function AssetDirectory({ gallery, rootName, favorites, favoriteFolders, 
     style={{ '--folder-favorites-height': displayedFavoritesHeight + 'px', '--shortcuts-height': displayedShortcutsHeight + 'px',
       '--directory-section-min': headerHeight + 'px' } as CSSProperties}>
     <div className="directory-main" ref={directoryScroll}>
-      {enabled && <div className="asset-actions" title={compact ? uiText("导入素材") : undefined}>
-        {!compact && <button className="primary" disabled={busy} onClick={onImport}><Icon name="import" />{uiText("导入素材")}</button>}
+      {showWriteActions && <div className="asset-actions" title={readOnlyTitle ?? (compact ? uiText("导入素材") : undefined)}>
+        {!compact && <button className="primary" disabled={importDisabled} onClick={enabled ? onImport : undefined}><Icon name="import" />{uiText("导入素材")}</button>}
         <ToolPopover label="" title={compact ? uiText("导入素材") : uiText("更多导入方式")} icon={compact ? 'import' : 'down'}>{close => <>
-          {compact && <button disabled={busy} onClick={() => { close(); onImport(); }}><Icon name="import" />{uiText("导入素材")}</button>}
-          <button disabled={busy} onClick={() => { close(); onImportFolder(); }}><Icon name="folder" />{uiText("导入文件夹")}</button>
-          {onVersionFolders && <button disabled={busy} onClick={() => { close(); onVersionFolders(); }}><Icon name="link" />{uiText("资源管理器目录")}</button>}
+          {compact && <button disabled={importDisabled} title={readOnlyTitle} onClick={enabled ? () => { close(); onImport(); } : undefined}><Icon name="import" />{uiText("导入素材")}</button>}
+          <button disabled={importDisabled} title={readOnlyTitle} onClick={enabled ? () => { close(); onImportFolder(); } : undefined}><Icon name="folder" />{uiText("导入文件夹")}</button>
+          {(onVersionFolders || desktopPresentation) && <button disabled={importDisabled || !onVersionFolders}
+            title={readOnlyTitle} onClick={onVersionFolders && enabled ? () => { close(); onVersionFolders(); } : undefined}><Icon name="link" />{uiText("资源管理器目录")}</button>}
         </>}</ToolPopover>
       </div>}
       <div className="directory-scopes">
@@ -485,6 +491,7 @@ export function AssetDirectory({ gallery, rootName, favorites, favoriteFolders, 
 interface BrowserProps {
   onFolderDrop?: FolderDrop;
   versioned?: boolean;
+  desktopPresentation?: boolean;
   scope: AssetScope;
   folder: string | null;
   folders: string[];
@@ -530,7 +537,7 @@ interface BrowserProps {
   fileDrag?: AssetFileDragActions;
 }
 
-export function AssetBrowser({ fileMarks, cloudMarks, versioned = true, scope, folder, folders, includeSubfolders, onIncludeSubfolders, selection, location, directoryVisible, onOpenDirectory, assets, pending, semanticActive, semanticPending, failures, tags, tagGroups, onManageTags, query, fileDrag,
+export function AssetBrowser({ fileMarks, cloudMarks, versioned = true, desktopPresentation, scope, folder, folders, includeSubfolders, onIncludeSubfolders, selection, location, directoryVisible, onOpenDirectory, assets, pending, semanticActive, semanticPending, failures, tags, tagGroups, onManageTags, query, fileDrag,
   searchRevealKey, searchPulseKey, onSearchPulseComplete, searchControls, searchCriteria, searchFeedback, clearSearch, filters, onFilters, favorites, onFavorite, onOpenFolder, onFolderDrop, onContext, onPick, onSelect, onClearSelection, layout, onLayout, thumb, onThumb, scrollRef, notices }: BrowserProps) {
   const selectionAnchor = useRef<string>(undefined);
   useEffect(() => {
@@ -547,7 +554,7 @@ export function AssetBrowser({ fileMarks, cloudMarks, versioned = true, scope, f
   }, [onThumb, scrollRef]);
   const [hiddenFilters, setHiddenFilters] = useState<FilterName[]>(() => {
     try {
-      const saved: unknown = JSON.parse(localStorage.getItem(hiddenFiltersKey) ?? 'null');
+      const saved: unknown = JSON.parse(readBrowserPreference(hiddenFiltersKey) ?? 'null');
       // Older preferences tracked hidden options when every filter was visible by default.
       if (Array.isArray(saved)) return filterKeys.filter(key => defaultHiddenFilters.includes(key) || saved.includes(key));
       if (saved && typeof saved === 'object' && 'hidden' in saved && Array.isArray(saved.hidden)) {
@@ -616,7 +623,9 @@ export function AssetBrowser({ fileMarks, cloudMarks, versioned = true, scope, f
           {!groups.length && <small>{uiText("此项目还没有标签。")}</small>}
         </div>
         <footer className="tag-filter-actions">
-          {onManageTags && <button type="button" className="plain" onClick={() => { close(); onManageTags(); }}>
+          {(onManageTags || desktopPresentation) && <button type="button" className="plain" disabled={!onManageTags}
+            title={!onManageTags ? uiText('当前工程处于只读状态。') : undefined}
+            onClick={onManageTags ? () => { close(); onManageTags(); } : undefined}>
             <Icon name="settings" />{uiText("管理标签")}
           </button>}
           <button type="button" className="plain" onClick={close}>{uiText("完成")}</button>
@@ -667,7 +676,7 @@ export function AssetBrowser({ fileMarks, cloudMarks, versioned = true, scope, f
                   <input type="checkbox" checked={!hiddenFilters.includes(key)} onChange={event => {
                     const next = event.target.checked ? hiddenFilters.filter(item => item !== key) : [...hiddenFilters, key];
                     setHiddenFilters(next);
-                    localStorage.setItem(hiddenFiltersKey, JSON.stringify({ hidden: next }));
+                    writeBrowserPreference(hiddenFiltersKey, JSON.stringify({ hidden: next }));
                   }} />{uiText(filterNames[key])}
                 </label>)}
               </div>

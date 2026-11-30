@@ -16,10 +16,11 @@ import './setup.css';
 type DetectedAgent = Exclude<ProviderRow, 'pi'>;
 
 interface SetupProps {
-  hostId: string; canCreate: boolean; runner: Runner; finish(runner: Runner): Promise<void>;
+  hostId: string; canCreate: boolean; desktopPresentation?: boolean; runner: Runner; finish(runner: Runner): Promise<void>;
+  skip?(runner: Runner): Promise<void>;
 }
 
-export function GuideDialog({ close, finish, ...props }: SetupProps & { close(): void }) {
+export function GuideDialog({ close, finish, skip, ...props }: SetupProps & { close(): void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
     const panel = dialog.current;
@@ -29,11 +30,12 @@ export function GuideDialog({ close, finish, ...props }: SetupProps & { close():
   function dismiss() { dialog.current?.close(); close(); }
   return <dialog ref={dialog} className="guide-dialog" aria-label={uiText('新手引导')}
     onCancel={event => { event.preventDefault(); dismiss(); }}>
-    <FirstRun {...props} close={dismiss} finish={async runner => { await finish(runner); dismiss(); }} />
+    <FirstRun {...props} close={dismiss} finish={async runner => { await finish(runner); dismiss(); }}
+      skip={skip ? async runner => { await skip(runner); dismiss(); } : undefined} />
   </dialog>;
 }
 
-export function FirstRun({ hostId, canCreate, runner, finish, close, startAtConnection }: SetupProps & {
+export function FirstRun({ hostId, canCreate, desktopPresentation, runner, finish, skip, close, startAtConnection }: SetupProps & {
   close?(): void; startAtConnection?: boolean;
 }) {
   const [connecting, setConnecting] = useState(Boolean(canCreate && startAtConnection));
@@ -139,11 +141,11 @@ export function FirstRun({ hostId, canCreate, runner, finish, close, startAtConn
     finally { setBusy(undefined); }
   }
 
-  async function enter(value: Runner) {
+  async function enter(value: Runner, save = finish) {
     if (busy) return;
     setBusy('finish');
     setError('');
-    try { await finish(value); }
+    try { await save(value); }
     catch (cause) { setError(describeError(cause)); setBusy(undefined); }
   }
 
@@ -155,7 +157,7 @@ export function FirstRun({ hostId, canCreate, runner, finish, close, startAtConn
         <Icon name="close" />
       </button>}
     </header>
-    {canCreate && <ol className="provider-setup-steps" aria-label={uiText('引导进度')}>
+    {(canCreate || desktopPresentation) && <ol className="provider-setup-steps" aria-label={uiText('引导进度')}>
       <li aria-current={!connecting ? 'step' : undefined} data-done={connecting || undefined}>
         <span>{connecting ? <Icon name="check" /> : '1'}</span>{uiText('认识工作区')}
       </li>
@@ -164,10 +166,10 @@ export function FirstRun({ hostId, canCreate, runner, finish, close, startAtConn
     <div className="provider-setup-scroll" ref={scroll}>
       {!connecting ? <section className="provider-setup-welcome provider-setup-step" key="welcome" aria-labelledby="guide-welcome-title">
         <div className="provider-setup-intro">
-          <h2 id="guide-welcome-title" ref={stepTitle} tabIndex={-1}>{uiText(canCreate ? '开启第一个游戏工程' : '欢迎使用 Game Sparker')}</h2>
-          <p>{uiText(canCreate ? '连接 Agent 后，你可以从模板新建工程，或在已有工程里继续创作。'
+          <h2 id="guide-welcome-title" ref={stepTitle} tabIndex={-1}>{uiText(canCreate || desktopPresentation ? '开启第一个游戏工程' : '欢迎使用 Game Sparker')}</h2>
+          <p>{uiText(canCreate || desktopPresentation ? '连接 Agent 后，你可以从模板新建工程，或在已有工程里继续创作。'
             : '在工作区里查看工程、资源与 Agent 会话。')}</p>
-          {canCreate && <ul className="provider-setup-highlights">
+          {(canCreate || desktopPresentation) && <ul className="provider-setup-highlights">
             <li><Icon name="agent" /><span><strong>Agent</strong><small>{uiText('描述需求，让 Agent 在工程里执行。')}</small></span></li>
             <li><Icon name="layers" /><span><strong>{uiText('资源库')}</strong><small>{uiText('整理、预览素材，随时引用给 Agent。')}</small></span></li>
           </ul>}
@@ -237,16 +239,19 @@ export function FirstRun({ hostId, canCreate, runner, finish, close, startAtConn
         {error && <p className="error" role="alert">{uiText(error)}</p>}
         {connecting && !error && <p className="muted">{usable
           ? uiText('新会话将使用 {0}。', runnerNames[usable])
-          : uiText('配置一个可用的 Agent 后继续。')}</p>}
+          : uiText(skip ? '可以稍后在设置里连接模型。' : '配置一个可用的 Agent 后继续。')}</p>}
       </div>
-      {canCreate && !connecting ? <button type="button" className="primary provider-setup-enter" onClick={() => {
-        setVisitedConnection(true); setConnecting(true);
-      }}>
-        {uiText('开始连接')}<Icon name="arrow" />
-      </button> : <button type="button" className="primary provider-setup-enter" disabled={Boolean(busy || !enterRunner)}
-        onClick={() => { if (enterRunner) void enter(enterRunner); }}>
-        {uiText(finishLabel)}<Icon name="arrow" />
-      </button>}
+      <div className="provider-setup-actions">
+        {skip && <button type="button" className="plain" disabled={Boolean(busy)} onClick={() => void enter(runner, skip)}>{uiText('跳过')}</button>}
+        {(canCreate || desktopPresentation) && !connecting ? <button type="button" disabled={!canCreate} className="primary provider-setup-enter" onClick={() => {
+          setVisitedConnection(true); setConnecting(true);
+        }}>
+          {uiText('开始连接')}<Icon name="arrow" />
+        </button> : <button type="button" className="primary provider-setup-enter" disabled={Boolean(busy || !enterRunner)}
+          onClick={() => { if (enterRunner) void enter(enterRunner); }}>
+          {uiText(finishLabel)}<Icon name="arrow" />
+        </button>}
+      </div>
     </footer>
   </Surface>;
 }

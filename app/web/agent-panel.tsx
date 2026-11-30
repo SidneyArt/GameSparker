@@ -28,7 +28,8 @@ import type { CandidatePreview } from './candidate-preview.tsx';
 import type { VisualNote } from '../shared/visual-annotations.ts';
 import { annotationFile, annotationPrompt, useCandidateAnnotations } from './annotation-bindings.tsx';
 import { blenderPlugin as blender } from './builtin-plugins.ts';
-import type { DesktopAgentSelection } from './desktop.ts';
+import type { DesktopAgentSelection, Theme } from './desktop.ts';
+import { StudioBlenderResult } from './studio-blender-result.tsx';
 import { ComposerMenu } from './composer-menu.tsx';
 import { desktop, unlimitedDesktopAssets } from './desktop.ts';
 import { QuoteChip, QuoteSelection, SentConversationQuotes } from './conversation-quotes.tsx';
@@ -83,6 +84,7 @@ interface Props {
   onWorkspaceAction(action: WorkspaceAction): void;
   syncAssets?(): Promise<unknown>;
   gallery: Gallery;
+  theme: Theme;
   attachmentRef?: Ref<ComposerAttachments>;
   onDropReferences(refs: Reference[], limits: ComposerReferenceLimits): void;
   sessionId: string;
@@ -97,6 +99,7 @@ interface Props {
   selectedSession: boolean;
   hidden: boolean;
   readOnly?: boolean;
+  desktopPresentation?: boolean;
   trial?: boolean;
   showCodexQuota?: boolean;
   notificationRun?: AgentNotificationTarget;
@@ -292,9 +295,10 @@ export function useAgentRuntime(project: Project, readOnly: boolean, trial: bool
     reload: () => refresh(true), retry: () => { void refresh(true).catch(() => {}); } };
 }
 
-export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevision, followupMode, references, whiteboardSelection, markdownQuote, selected, onReference, onRemove, onReferencesSent, onRemoveMarkdownQuote, openPlugins, onInspect, onPreviewSaved, onLocateSaved, onBrowserRun, onWorkspaceAction, syncAssets, gallery, attachmentRef, onDropReferences,
-  sessionId, conversation, createConversation, openConversation, remember, onFork, refreshConversations, runtime, selectedSession, hidden, readOnly, trial, showCodexQuota, notificationRun,
+export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevision, followupMode, references, whiteboardSelection, markdownQuote, selected, onReference, onRemove, onReferencesSent, onRemoveMarkdownQuote, openPlugins, onInspect, onPreviewSaved, onLocateSaved, onBrowserRun, onWorkspaceAction, syncAssets, gallery, theme, attachmentRef, onDropReferences,
+  sessionId, conversation: sessionConversation, createConversation, openConversation, remember, onFork, refreshConversations, runtime, selectedSession, hidden, readOnly, desktopPresentation = false, trial, showCodexQuota, notificationRun,
   reportSession, openSubagent }: Props) {
+  const conversation = desktopPresentation ? undefined : sessionConversation;
   const [runner, setRunner] = useState(conversation?.runner ?? defaultRunner);
   const [builtinModel, setBuiltinModel] = useState(conversation?.builtinModel ?? null);
   const [builtinLevel, setBuiltinLevel] = useState(conversation?.builtinLevel ?? null);
@@ -319,7 +323,8 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
   const [goalBusy, setGoalBusy] = useState(false);
   const goalRequest = useRef(false);
   const slashId = useId();
-  const { caps, capabilitiesError, executionHost, runtimePrefix, onDesktop } = runtime;
+  const { capabilitiesError, executionHost, runtimePrefix, onDesktop } = runtime;
+  const caps = desktopPresentation ? undefined : runtime.caps;
   const [runs, setRuns] = useState<AgentRun[]>([]);
   const conversationId = conversation?.id;
   const children = useMemo(() => mergeSubagents(undefined, runs.flatMap(run => run.subagents ?? [])), [runs]);
@@ -340,8 +345,10 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
   const pendingMessage = sending && !sending.editId && !sending.mode ? sending : undefined;
   const [error, setError] = useState('');
   const [jumpVisible, setJumpVisible] = useState(false);
-  const [savedResultsView, setSavedResultsView] = useState<SavedResultsView>(() =>
-    localStorage.getItem('gamesparker-agent-results-view') === 'grid' ? 'grid' : 'list');
+  const [savedResultsView, setSavedResultsView] = useState<SavedResultsView>(() => {
+    try { return localStorage.getItem('gamesparker-agent-results-view') === 'grid' ? 'grid' : 'list'; }
+    catch { return 'list'; }
+  });
   const [attachmentImage, setAttachmentImage] = useState<AttachmentImage>();
   const [imagePreview, setImagePreview] = useState<CandidatePreview>();
   const [candidateDraft, setCandidateDraft] = useState<CandidatePreview>();
@@ -444,8 +451,8 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
     + Number(Boolean(candidateDraft)) + boardImageCount === 1;
   const selectedImage = Boolean(selected && imageMimes.includes(selected.version.mime));
   const missingReference = imageTask?.mode === 'edit' && referenceCount !== 1;
-  const writable = !readOnly && project.role === 'owner';
-  const showComposer = !readOnly && (!trial || writable);
+  const writable = !desktopPresentation && !readOnly && project.role === 'owner';
+  const showComposer = desktopPresentation || (!readOnly && (!trial || writable));
   const disabled = loading || busy || !writable || Boolean(conversation?.archived);
   const pluginAvailable = project.plugins?.blender !== false && caps?.blender?.available !== false;
   const pluginUnavailable = project.plugins?.blender === false ? uiText('此工程已停用 Blender。')
@@ -455,7 +462,8 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
   const skillKey = skillHost + ':' + capabilitiesRevision + ':' + runtime.attempt;
   const skill = skillSelection?.host === skillHost ? skillSelection.item : undefined;
   const skillCatalog = loadedSkills?.key === skillKey ? loadedSkills : undefined;
-  const outgoingSkill = !imageTask && runner === 'codex' ? skill : undefined;
+  const studioSkillRuntime = caps?.studioSkills === true && isBuiltinRunner(runner);
+  const outgoingSkill = !imageTask && (runner === 'codex' || studioSkillRuntime) ? skill : undefined;
   const pluginBlocked = Boolean(outgoingPlugin && !pluginAvailable);
   const plainFollowup = !referenceCount && !markdownQuote && !quotes.length && !outgoingPlugin && !outgoingSkill && !imageTask;
   const steerReady = Boolean(activeTurn?.steerReady && activeTurn.id !== stopping);
@@ -472,8 +480,8 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
   const canPlan = supportsPlanMode(runner);
   const wantsSlash = Boolean(slash && !goalEditing && !disabled && !imageTask && !trial && !hidden && !editing
     && (!goalCommand || goalCommand === 'open' || slash.end < draft.length));
-  const canLoadSkills = runner === 'codex' && Boolean(showCodexQuota && caps?.codex.skills);
-  const skillStatus = runner !== 'codex' ? uiText('切换到 Codex 以查看主机技能。')
+  const canLoadSkills = studioSkillRuntime || runner === 'codex' && Boolean(showCodexQuota && caps?.codex.skills);
+  const skillStatus = runner !== 'codex' && !studioSkillRuntime ? uiText('切换到 Codex 以查看主机技能。')
     : !canLoadSkills ? uiText('当前主机未提供 Codex 技能。')
     : skillCatalog ? uiText(skillCatalog.error || '没有已启用的技能。') : uiText('正在读取技能…');
   const groups: SlashGroup[] = [
@@ -943,9 +951,10 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
       for (const item of tools.slice(Math.max(0, count - offset))) if (item.action) workspaceAction.current(item.action);
     }
     function applyRun(next: AgentRun) {
-      setRuns(rows => rows.map(item => item.id === next.id && (active(item) || !active(next)) ? {
-        ...next, steering: (item.steering?.length ?? 0) > (next.steering?.length ?? 0) ? item.steering : next.steering,
-      } : item));
+      setRuns(rows => rows.filter(item => !waiting(item) || !next.steering?.some(message => message.id === item.id))
+        .map(item => item.id === next.id && (active(item) || !active(next)) ? {
+          ...next, steering: (item.steering?.length ?? 0) > (next.steering?.length ?? 0) ? item.steering : next.steering,
+        } : item));
       applyTools(next.tools);
       const revision = next.goalProgressRevision ?? 0;
       if (revision > goalProgressRevision) {
@@ -1037,6 +1046,7 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
     finally { setBusy(false); }
   }
   async function switchRunner(next: Runner, selected: Partial<AgentSelection> = {}) {
+    if (desktopPresentation) return;
     const agent: AgentSelection = { runner: next, codexModel, codexPreferences, builtinModel: selectedBuiltinId ?? null, builtinLevel,
       acpModel: next === runner ? acpModel : null, acpEffort: next === runner ? acpEffort : null,
       permissionMode: caps?.agentPermissions ? (next === runner ? permissionMode : 'default') : undefined,
@@ -1343,18 +1353,19 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
     return <AgentSavedResults files={saved} failures={failures} projectId={project.id} latest={latestRun?.id === run.id}
       view={savedResultsView} onView={view => {
         setSavedResultsView(view);
-        localStorage.setItem('gamesparker-agent-results-view', view);
+        try { localStorage.setItem('gamesparker-agent-results-view', view); } catch {}
       }} onPreview={onPreviewSaved} onLocate={onLocateSaved} />;
   }
 
   const hostLabel = hostname || (executionHost && uiText('主机名未知'));
-  const hostStatus = hostLabel && <div className="agent-execution-host" title={uiText("执行主机 ·") + " " + hostLabel}>
+  const hostStatus = hostLabel && <div className="agent-execution-host"
+    title={(desktopPresentation ? uiText('工作区连接') + ' ·' : uiText('执行主机 ·')) + ' ' + hostLabel}>
     <Icon name={onDesktop ? 'monitor' : 'hosts'} /><span className="truncate">{hostLabel}</span>
   </div>;
   return <section id={'agent-session-' + sessionId} className="agent-session" role="tabpanel"
     aria-labelledby={'agent-tab-' + sessionId} hidden={hidden} inert={hidden}
     onPaste={event => {
-      if (goalEditing) return;
+      if (desktopPresentation || goalEditing) return;
       const files = [...event.clipboardData.files];
       if (!files.length) return;
       event.preventDefault();
@@ -1368,6 +1379,7 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
   }} onDrop={event => {
     if (!event.dataTransfer.files.length && !hasAssetDrag(event.dataTransfer)) return;
     event.preventDefault();
+    if (desktopPresentation) return;
     try {
       const refs = assetDropReferences(event.dataTransfer);
       if (!refs) addAttachments(Array.from(event.dataTransfer.files));
@@ -1444,7 +1456,7 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
         </div>)}
         <div className="assistant-message"><header>{run.imageTask ? <Icon name="spark" /> : <AgentProviderLogo runner={run.runner} />}
           <strong>{run.imageTask ? uiText(imageBackends[run.imageTask.backend]) : runnerNames[run.runner]}</strong>
-          {run.planMode && <small className="agent-plan-label">Plan</small>}
+          {run.planMode && <small className="agent-plan-label">{uiText('计划模式')}</small>}
           {run.model && <small>{englishLabel(run.model, null, 'Model')}</small>}</header>
           <RunActivity run={run} />
           {active(run) && writable && run.approvals?.map(approval => <RunApproval key={approval.id} approval={approval}
@@ -1460,6 +1472,9 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
             </li>)}</ul>
           </details>}
           {renderResults(run)}
+          {caps?.studioSkills && !active(run) && run.outputs?.map(output => output.kind === 'model'
+            ? <StudioBlenderResult key={output.id} projectId={project.id} runId={run.id} outputId={output.id} model={output.model}
+              gallery={gallery} theme={theme} writable={Boolean(writable)} refresh={() => workspaceAction.current({ type: 'refreshAssets' })} /> : null)}
           {!active(run) && <div className="agent-message-actions">
             {run.answer && <AgentCopy text={run.answer} label={uiText("复制")} />}
             {writable && <button type="button" className="plain-icon" aria-label={uiText("在新聊天中创建分支")} title={uiText("在新聊天中创建分支")}
@@ -1488,17 +1503,18 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
       {jumpVisible && <button className="agent-jump-latest outline-control" onClick={jumpToLatest}><Icon name="down" />{uiText("跳到最新")}</button>}
     </div>
     {showComposer ? <div className="composer">
-      {!runs.length && !pendingMessage && !imageTask && !goalEditing && project.role === 'owner' && <>
+      {!runs.length && !pendingMessage && !imageTask && !goalEditing && (desktopPresentation || project.role === 'owner') && <>
         <div className="composer-intro"><span className="intro-symbol"><Icon name="spark" /></span><div>
           <strong>{referenceCount ? uiText("想怎么处理这些素材？") : uiText("开始对话")}</strong>
-          <p>{referenceCount ? uiText("写下你的需求，或试试快捷建议。") : uiText("拖入素材，或粘贴图片和文件。")}</p>
+          <p>{desktopPresentation ? uiText('发送需求和配置模型请使用桌面客户端。') : referenceCount
+            ? uiText("写下你的需求，或试试快捷建议。") : uiText("拖入素材，或粘贴图片和文件。")}</p>
         </div></div>
         <div className="composer-quick-actions" aria-label={uiText("快捷建议")}>
           <button disabled={disabled} onClick={() => {
             setDraft(uiText('帮我做一个可以直接试玩的 HTML 小游戏，玩法是')); composerInput.current?.focus();
           }}><Icon name="code" />{uiText("制作 HTML 游戏")}</button>
-          {availableImageBackends.length > 0 && <button disabled={disabled || planMode}
-            onClick={() => openTemplate(hasOneImage ? 'edit' : 'generate')}><Icon name="image" />{uiText("从模板创作")}</button>}
+          {(desktopPresentation || availableImageBackends.length > 0) && <button disabled={disabled || planMode}
+            onClick={desktopPresentation ? undefined : () => openTemplate(hasOneImage ? 'edit' : 'generate')}><Icon name="image" />{uiText("从模板创作")}</button>}
           <button disabled={disabled || !outgoingRefs.length} onClick={() => {
             setDraft(uiText('整理引用素材的标签和描述，先给出建议。')); composerInput.current?.focus();
           }}><Icon name="tag" />{uiText("整理资源标签")}</button>
@@ -1585,6 +1601,7 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
           </>}
         </div>
         <textarea ref={composerInput} aria-label={uiText(goalEditing ? '目标内容' : "Agent 需求")}
+          aria-description={desktopPresentation ? uiText('发送需求和配置模型请使用桌面客户端。') : undefined}
           placeholder={goalEditing ? uiText('写下目标和验收标准…') : conversation?.archived ? uiText("已归档的会话") : imageTask?.mode === 'generate'
           ? uiText("例如 黄铜提灯，青绿色灯芯，复古像素风") : outgoingPlugin || outgoingSkill || referenceCount ? uiText("描述想做的修改…")
             : trial || imageTask ? uiText("描述需求，或拖入、粘贴文件…") : uiText("描述需求，输入 / 浏览命令、技能或插件…")}
@@ -1621,6 +1638,12 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
           {!imageTask && <>
           <AgentModelMenu caps={caps} models={models} selected={selection} disabled={selectionDisabled} trial={trial} triggerRef={modelTrigger}
               onPick={(provider, model) => void switchRunner(provider, model)} />
+            {desktopPresentation && ([['推理强度', 'layers', 'late'], ['权限', permissions.default.icon, 'early']] as const).map(([label, icon, compact]) =>
+              <div className="composer-picker" data-compact={compact} key={label}>
+                <button type="button" className="composer-trigger" disabled aria-label={uiText(label)} title={uiText('请使用 Windows 客户端')}>
+                  <Icon name={icon} /><span className="composer-trigger-value truncate">{uiText(label)}</span><Icon name="down" className="composer-caret" />
+                </button>
+              </div>)}
             {runner === 'codex' ? <>
               {codexEfforts.length > 1 && <ComposerMenu label={uiText("推理强度")} icon="layers" compact="late" value={effort ?? undefined}
                 disabled={selectionDisabled || !caps?.codex.available}
@@ -1643,7 +1666,7 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
               onPick={value => void switchRunner(runner, { permissionMode: value as AgentPermissionMode })} />}
           </>}
         </div>
-          {!trial && !imageTask && canPlan && <button type="button" className="composer-trigger composer-plan" aria-label={uiText('计划模式')}
+          {!trial && !imageTask && (desktopPresentation || canPlan) && <button type="button" className="composer-trigger composer-plan" aria-label={uiText('计划模式')}
             title={uiText('计划模式')} aria-pressed={planMode} disabled={selectionDisabled}
             onClick={togglePlan}><Icon name="checklist" /></button>}
           {activeId && steerReady && <ComposerMenu label={uiText('运行中发送方式')} icon={sendMode === 'steer' ? 'target' : 'clock'}
@@ -1669,7 +1692,7 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
       </div>
       </div>
       <div className="agent-composer-status">{hostStatus}
-        <AgentMetrics runs={timeline} codexRevision={showCodexQuota ? capabilitiesRevision : undefined} contextTrigger={contextTrigger}
+        <AgentMetrics runs={timeline} codexRevision={!desktopPresentation && showCodexQuota ? capabilitiesRevision : undefined} contextTrigger={contextTrigger}
           codexUsagePath={runtimePrefix + '/agent-settings/codex-usage'} />
       </div>
     </div> : hostStatus && <div className="agent-composer-status">{hostStatus}</div>}

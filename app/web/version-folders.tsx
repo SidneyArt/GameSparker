@@ -6,8 +6,9 @@ import type { VersionFolderBridge, VersionFolderLink } from './desktop.ts';
 import { Icon } from './workspace-chrome.tsx';
 import './version-folders.css';
 
-export function VersionFoldersDialog({ bridge, projectLocation, repository, projectId, folders, current, startAdding = false, close, openVersions }: {
-  bridge?: VersionFolderBridge; projectLocation?: ProjectLocation; repository?: 'git'|'svn'|'unbound-svn'|'none';
+export function VersionFoldersDialog({ bridge, browser = false, projectLocation, repository, projectId, folders, current, startAdding = false, close, openVersions }: {
+  bridge?: Pick<VersionFolderBridge, 'list' | 'choose' | 'create' | 'remove'>; browser?: boolean;
+  projectLocation?: ProjectLocation; repository?: 'git'|'svn'|'unbound-svn'|'none';
   projectId: string; folders: string[]; current: string | null; startAdding?: boolean; close(): void; openVersions(): void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -79,7 +80,7 @@ export function VersionFoldersDialog({ bridge, projectLocation, repository, proj
         </dl>
       </>}
       {!projectLocation && !loading && !error && !adding && !links.length && !busy && <div className="version-folder-empty">
-        <Icon name="folder" /><strong>{uiText("还没有连接目录")}</strong><small>{uiText("选择在资源管理器中定位素材时使用的本机目录。")}</small>
+        <Icon name="folder" /><strong>{uiText("还没有连接目录")}</strong><small>{uiText(browser ? '选择保存素材时默认打开的本机目录。' : '选择在资源管理器中定位素材时使用的本机目录。')}</small>
       </div>}
       {links.map(link => {
         return <section className="version-folder-card" key={link.id} aria-label={link.name}>

@@ -10,13 +10,21 @@
     { duration: 1220, contact: 664, length: .753 },
     { duration: 1410, length: 1.13 },
   ];
-  const requested = new URLSearchParams(location.search).get('variant');
-  const variant = ['0', '1', '2'].includes(requested) ? Number(requested) : 0;
-  const canvas = document.querySelector('#startup canvas');
-  const ctx = canvas.getContext('2d', { alpha: false });
-  const finish = () => document.dispatchEvent(new Event('gamesparker:startup-finished'));
+  const query = new URLSearchParams(location.search);
+  const embeddedWorkspace = window.parent !== window && location.hostname.endsWith('.gamesparker-ssh.invalid');
+  if (embeddedWorkspace || (window.gameSparkerDesktop && query.get('desktop-splash') === 'shown')) return;
+  const screen = document.getElementById('startup');
+  const canvas = screen?.querySelector('canvas');
+  const ctx = canvas?.getContext('2d', { alpha: false });
+  const requested = query.get('variant');
+  const variant = ['0', '1', '2'].includes(requested) ? Number(requested) : Math.floor(Math.random() * variants.length);
+  const finish = () => {
+    if (screen) screen.dataset.finished = '';
+    document.dispatchEvent(new Event('gamesparker:startup-finished'));
+  };
+  const whenLoaded = action => document.readyState === 'complete' ? action() : window.addEventListener('load', action, { once: true });
   if (!ctx || matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    window.addEventListener('load', finish, { once: true });
+    whenLoaded(finish);
     return;
   }
 
@@ -455,36 +463,54 @@
   resize();
   canvas.hidden = false;
 
-  window.addEventListener('load', () => requestAnimationFrame(() => {
-    let audio;
+  whenLoaded(() => requestAnimationFrame(() => {
+    let audio, source;
     let start = performance.now();
+    let done = false;
+    const duration = variants[variant].duration;
+    const play = (synchronize) => {
+      if (done || source || audio?.state !== 'running') return;
+      const samples = synthesize(variant, audio.sampleRate);
+      const buffer = audio.createBuffer(1, samples.length, audio.sampleRate);
+      const offset = synchronize ? 0 : Math.max(0, (performance.now() - start) / 1000);
+      if (offset >= buffer.duration) return;
+      buffer.copyToChannel(samples, 0);
+      source = audio.createBufferSource();
+      source.buffer = buffer;
+      source.connect(audio.destination);
+      const delay = synchronize ? .025 : 0;
+      if (synchronize) start = performance.now() + delay * 1000;
+      source.start(audio.currentTime + delay, offset);
+    };
+    const input = new AbortController();
+    function unlock() {
+      if (source || done) return;
+      try {
+        audio ??= new AudioContext();
+        void audio.resume().then(() => play(false)).catch(() => {});
+      } catch { /* Keep the visual opening available without an audio device. */ }
+    }
     try {
       audio = new AudioContext();
-      if (audio.state === 'running') {
-        const samples = synthesize(variant, audio.sampleRate);
-        const buffer = audio.createBuffer(1, samples.length, audio.sampleRate);
-        buffer.copyToChannel(samples, 0);
-        const source = audio.createBufferSource();
-        source.buffer = buffer;
-        source.connect(audio.destination);
-        const delay = .025;
-        start = performance.now() + delay * 1000;
-        source.start(audio.currentTime + delay);
-      }
+      if (audio.state === 'running') play(true);
+      else if (location.protocol === 'file:' || navigator.userActivation?.hasBeenActive) unlock();
     } catch {
       // Keep startup moving if the sound device is unavailable.
     }
+    window.addEventListener('pointerup', unlock, { signal: input.signal });
+    window.addEventListener('keydown', unlock, { signal: input.signal });
 
-    const duration = variants[variant].duration;
     function frame(now) {
       time = Math.min(duration, Math.max(0, now - start));
       draw(variant, time);
       if (time < duration) requestAnimationFrame(frame);
       else {
+        done = true;
+        input.abort();
         if (audio) void audio.close().catch(() => {});
         finish();
       }
     }
     requestAnimationFrame(frame);
-  }), { once: true });
+  }));
 })();

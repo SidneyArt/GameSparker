@@ -23,7 +23,7 @@ function ProfileAvatar({ profile }: { profile: NonNullable<AccountState['profile
     : Array.from(name)[0]?.toUpperCase();
 }
 
-export function AccountMenu({ bridge, update }: { bridge: DesktopAccount; update?: DesktopUpdate }) {
+export function AccountMenu({ bridge, update }: { bridge?: DesktopAccount; update?: DesktopUpdate }) {
   const [state, setState] = useState<AccountState>();
   const [open, setOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
@@ -33,6 +33,7 @@ export function AccountMenu({ bridge, update }: { bridge: DesktopAccount; update
   const id = useId();
 
   useEffect(() => {
+    if (!bridge) return;
     let active = true;
     let updated = false;
     const unsubscribe = bridge.subscribe(next => { updated = true; setState(next); });
@@ -67,10 +68,10 @@ export function AccountMenu({ bridge, update }: { bridge: DesktopAccount; update
         <form method="dialog"><button type="submit" className="plain-icon" aria-label={uiText('关闭')}><Icon name="close" /></button></form>
       </header>
       <div className="account-content">
-        {state?.provider ? <>
+        {bridge && state?.provider ? <>
           <p role="status">{uiText(state.exchanging ? '正在验证登录…' : '请在系统浏览器完成 {0} 登录。', providers[state.provider].name)}</p>
           <button type="button" disabled={state.exchanging} onClick={() => void perform(bridge.cancel)}>{uiText('取消登录')}</button>
-        </> : profile ? <>
+        </> : bridge && profile ? <>
           <div className="account-profile">
             <div className="account-profile-avatar" aria-hidden="true"><ProfileAvatar profile={profile} /></div>
             <div className="account-profile-details"><strong>{profile.name}</strong>
@@ -80,9 +81,10 @@ export function AccountMenu({ bridge, update }: { bridge: DesktopAccount; update
           <button type="button" disabled={signingOut} onClick={() => void perform(bridge.signOut, true)}>
             {uiText(signingOut ? '正在退出…' : '退出登录')}
           </button>
-        </> : state?.available ? <div className="account-providers">
+        </> : !bridge || state?.available ? <div className="account-providers">
           {(Object.keys(providers) as AccountProvider[]).map(provider => <button key={provider} type="button" data-provider={provider}
-            onClick={() => void perform(() => bridge.start(provider))}>
+            disabled={!bridge} title={!bridge ? uiText('请使用 Windows 客户端') : undefined}
+            onClick={() => { if (bridge) void perform(() => bridge.start(provider)); }}>
             <span className="account-provider-mark"><img src={providers[provider].mark} alt="" /></span>
             <span>{uiText('使用 {0} 登录', providers[provider].name)}</span>
           </button>)}
@@ -90,7 +92,7 @@ export function AccountMenu({ bridge, update }: { bridge: DesktopAccount; update
         {(error || state?.error) && <p role={state?.available === false ? 'status' : 'alert'}
           className={state?.available === false ? 'muted' : 'error'}>{uiText(error || state?.error || '')}</p>}
       </div>
-      {update && <UpdateSettings bridge={update} />}
+      {(update || !bridge) && <UpdateSettings bridge={update} />}
     </dialog>}
   </>;
 }

@@ -1,4 +1,4 @@
-export interface BrowserDocument { filename: string; previewUrl: string }
+export interface BrowserDocument { filename: string; previewUrl: string; locationSuffix?: string }
 export type BrowserTarget = { kind: 'url'; url: string } | { kind: 'document'; document: BrowserDocument };
 export interface BrowserSize { width: number; height: number }
 export interface BrowserDisplayCutout {

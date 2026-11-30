@@ -30,13 +30,28 @@ import { desktop } from './desktop.ts';
 import { setLanguage, useLanguage, uiText } from './language.ts';
 import type { DesktopIdentity, Theme, ThemePreference, SshProject } from './desktop.ts';
 import workspacePackage from '../package.json' with { type: 'json' };
+import desktopPackage from '../desktop/package.json' with { type: 'json' };
 import { installWheelControls } from './wheel-select.ts';
 import { applyFontPreferences, normalizeFontPreferences, readFontPreferences } from './font-preferences.ts';
+import { readBrowserPreference, writeBrowserPreference } from './browser-preferences.ts';
 import './styles.css';
 import './workspace.css';
 import './light-theme.css';
 
-interface Bootstrap { setup: Setup; projects: Project[]; canCreate: boolean; executionHost?: ExecutionHost; trial?: TrialStatus }
+interface Bootstrap { setup: Setup; projects: Project[]; canCreate: boolean; executionHost?: ExecutionHost; trial?: TrialStatus; competition?: boolean;
+  sshHosts?: { destination: string; name: string }[] }
+type StudioProject = Project & { templateId: string; entry: { versionId: string }; templateDefault?: boolean; templatePublicId?: string };
+type StudioView = 'play' | 'assets' | 'portrait' | 'workspace';
+function studioRoute(): { projectId: string; view: StudioView } {
+  const query = new URLSearchParams(location.search);
+  const view = query.get('view');
+  return { projectId: query.get('project') ?? '', view: view === 'portrait' || view === 'assets' || view === 'workspace' ? view : 'play' };
+}
+function isStudioProject(project: Project | undefined): project is StudioProject {
+  return Boolean(project && 'templateId' in project && typeof project.templateId === 'string'
+    && 'entry' in project && project.entry && typeof project.entry === 'object' && 'versionId' in project.entry
+    && typeof project.entry.versionId === 'string');
+}
 type SettingsTarget = { initialPage?: HostSettingsPage; initialSection?: AppSettingsSection };
 
 type SampleSetup = { id: string; state: 'preparing' }
@@ -57,14 +72,23 @@ if (playedStartup) {
   entryUrl.searchParams.delete('desktop-splash');
   history.replaceState(history.state, '', entryUrl);
 }
-const startupFinished = embeddedProject ? undefined : playedStartup ? Promise.resolve() : playStartup(startup);
+const startupFinished = !startup || embeddedProject || playedStartup || 'finished' in startup.dataset ? Promise.resolve()
+  : new Promise<void>(resolve => {
+    const deadline = window.setTimeout(finish, 1900);
+    function finish() {
+      clearTimeout(deadline);
+      document.removeEventListener('gamesparker:startup-finished', finish);
+      resolve();
+    }
+    document.addEventListener('gamesparker:startup-finished', finish, { once: true });
+  });
 
 function App() {
   const language = useLanguage();
   useEffect(installWheelControls, []);
   useEffect(() => { desktop?.setLanguage?.(language); }, [language]);
   const [themePreference, setThemePreference] = useState<ThemePreference>(() => {
-    const saved = (embeddedProject && new URLSearchParams(location.search).get('theme')) || localStorage.getItem('gamesparker-theme');
+    const saved = (embeddedProject && new URLSearchParams(location.search).get('theme')) || readBrowserPreference('gamesparker-theme');
     return saved === 'light' || saved === 'system' ? saved : 'dark';
   });
   const [remote, setRemote] = useState<SshProject>();
@@ -123,11 +147,35 @@ function App() {
   }
   const [systemTheme, setSystemTheme] = useState<Theme>(() => matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
   const [followupMode, setFollowupMode] = useState<AgentFollowupMode>(() =>
-    localStorage.getItem('gamesparker-agent-followup') === 'steer' ? 'steer' : 'queue');
-  useEffect(() => { localStorage.setItem('gamesparker-agent-followup', followupMode); }, [followupMode]);
+    readBrowserPreference('gamesparker-agent-followup') === 'steer' ? 'steer' : 'queue');
+  useEffect(() => { writeBrowserPreference('gamesparker-agent-followup', followupMode); }, [followupMode]);
   const theme = themePreference === 'system' ? systemTheme : themePreference;
   const [bootstrap, setBootstrap] = useState<Bootstrap>();
-  const [projectId, setProjectId] = useState(() => new URLSearchParams(location.search).get('project') || localStorage.getItem('gamesparker-project') || '');
+  const competition = Boolean(bootstrap?.competition);
+  const [studioSelection, setStudioSelection] = useState(studioRoute);
+  const [launchStudioView, setLaunchStudioView] = useState(true);
+  useEffect(() => {
+    if (!competition) return;
+    function navigate() {
+      setStudioSelection(studioRoute());
+      setLaunchStudioView(true);
+      setHostManagerPage(undefined);
+    }
+    window.addEventListener('popstate', navigate);
+    return () => window.removeEventListener('popstate', navigate);
+  }, [competition]);
+  const openStudioProject = useCallback((id: string, view: StudioView = 'play') => {
+    const url = new URL(location.href);
+    if (id) url.searchParams.set('project', id);
+    else url.searchParams.delete('project');
+    if (id && view !== 'play') url.searchParams.set('view', view);
+    else url.searchParams.delete('view');
+    if (url.href !== location.href) history.pushState(null, '', url);
+    setStudioSelection({ projectId: id, view });
+    setLaunchStudioView(true);
+    setHostManagerPage(undefined);
+  }, []);
+  const [projectId, setProjectId] = useState(() => new URLSearchParams(location.search).get('project') || readBrowserPreference('gamesparker-project') || '');
   const [templatePreview, setTemplatePreview] = useState<{ projectId: string; templateId: string } | undefined>(() => {
     const query = new URLSearchParams(location.search);
     const templateId = embeddedProject && query.get('playTemplate');
@@ -136,6 +184,7 @@ function App() {
   });
   const templateOpened = useCallback(() => {
     setTemplatePreview(undefined);
+    setLaunchStudioView(false);
     if (embeddedProject) {
       const url = new URL(location.href);
       url.searchParams.delete('playTemplate');
@@ -157,12 +206,16 @@ function App() {
   const [hostManagerPage, setHostManagerPage] = useState<SettingsTarget & { revision: number }>();
   useLayoutEffect(syncRemoteWorkspace, [remote, themePreference, homeVisible, Boolean(hostManagerPage), capabilitiesRevision, fonts]);
   const [hostLooks, setHostLooks] = useState<Record<string, HostAppearance>>(() => {
-    try { return JSON.parse(localStorage.getItem('gamesparker-host-appearance') || '{}') ?? {}; } catch { return {}; }
+    try { return JSON.parse(readBrowserPreference('gamesparker-host-appearance') || '{}') ?? {}; } catch { return {}; }
   });
   useEffect(() => {
+    if (competition) {
+      writeBrowserPreference('gamesparker-host-appearance', JSON.stringify(hostLooks));
+      return;
+    }
     try { localStorage.setItem('gamesparker-host-appearance', JSON.stringify(hostLooks)); }
-    catch { setNotificationError(uiText('主机外观保存失败。')); }
-  }, [hostLooks]);
+    catch { if (desktop) setNotificationError(uiText('主机外观保存失败。')); }
+  }, [hostLooks, competition]);
   const [hostRegistrations, setHostRegistrations] = useState(() => loadProjectHosts());
   const [projectPreferences, setProjectPreferences] = useState(() => loadProjectListPreferences());
   const admission = useRef(0);
@@ -181,10 +234,20 @@ function App() {
     });
   }, []);
   useEffect(() => { if (sampleId) prepareSample(sampleId); }, [sampleId, prepareSample]);
-  const projects = useMemo(() => sample?.state === 'ready' && sample.id === sampleId
-    ? catalog?.map(item => item.id === sampleId ? { ...item, location: sample.location, usesVersions: false } : item)
-    : catalog, [catalog, sample, sampleId]);
-  const project = projects?.find(item => item.id === projectId) ?? projects?.[0];
+  const projects = useMemo(() => {
+    if (competition) return catalog?.map(item => isStudioProject(item) && (item.templateDefault || item.role === 'reviewer')
+      ? { ...item, name: uiText(item.name) } : item);
+    if (sample?.state === 'ready' && sample.id === sampleId) {
+      return catalog?.map(item => item.id === sampleId ? { ...item, location: sample.location, usesVersions: false } : item);
+    }
+    return catalog;
+  }, [catalog, competition, language, sample, sampleId]);
+  const studioProject = competition ? projects?.find(item => item.id === studioSelection.projectId ||
+    (isStudioProject(item) && item.templateDefault && item.templatePublicId === studioSelection.projectId)) : undefined;
+  const project = competition ? studioProject ?? projects?.[0] : projects?.find(item => item.id === projectId) ?? projects?.[0];
+  const homeShown = competition ? !studioProject : homeVisible;
+  const studioTemplate = isStudioProject(project) ? project : undefined;
+  const studioLaunch = competition && launchStudioView && studioProject ? studioSelection.view : undefined;
   const notificationProjectId = projects?.find(item => item.id === agentNotification?.projectId)?.id;
   const executionHost = bootstrap?.executionHost;
 
@@ -194,8 +257,13 @@ function App() {
       ...item, id: 'remote/' + encodeURIComponent(destination) + '/' + item.id, remoteId: item.id, destination,
       tutorial: false, role: 'owner' as const, location: { host: { kind: 'ssh' as const, destination }, directory: '', svnUrl: null },
     }))), [hostRegistrations, checks]);
-  const listedProjects = useMemo(() => [...projects ?? [], ...remoteProjects], [projects, remoteProjects]);
-  const hosts = useMemo(() => projectHostEntries(listedProjects, hostRegistrations, location.host, executionHost).map(host => ({ ...host, appearance: hostLooks[host.id] })), [listedProjects, hostRegistrations, executionHost, hostLooks]);
+  const listedProjects = useMemo(() => competition
+    ? projects ?? []
+    : [...projects ?? [], ...remoteProjects], [projects, remoteProjects, competition]);
+  const studioHosts = bootstrap?.sshHosts;
+  const hosts = useMemo(() => projectHostEntries(listedProjects, competition ? studioHosts ?? [] : hostRegistrations, location.host, executionHost)
+    .filter(host => !competition || host.id === 'service' || host.host?.kind === 'ssh')
+    .map(host => ({ ...host, appearance: hostLooks[host.id] })), [listedProjects, hostRegistrations, studioHosts, executionHost, hostLooks, competition]);
   useEffect(() => {
     if (!bootstrap?.canCreate || !desktop?.sshWorkspaces) return;
     const refresh = () => { for (const { destination } of hostRegistrations) void checkHost({ kind: 'ssh', destination }); };
@@ -263,7 +331,8 @@ function App() {
   useLayoutEffect(() => {
     document.documentElement.dataset.theme = theme;
     document.documentElement.toggleAttribute('data-desktop', Boolean(desktop));
-  }, [theme]);
+    document.documentElement.toggleAttribute('data-studio', competition);
+  }, [theme, competition]);
   useLayoutEffect(() => {
     if (waitingForBootstrap) return;
     if (nativeOverlay) {
@@ -290,7 +359,7 @@ function App() {
     return () => preference.removeEventListener('change', sync);
   }, []);
   useLayoutEffect(() => {
-    localStorage.setItem('gamesparker-theme', themePreference);
+    writeBrowserPreference('gamesparker-theme', themePreference);
     desktop?.setTheme(themePreference);
   }, [themePreference]);
 
@@ -347,7 +416,7 @@ function App() {
       const selected = await desktop?.sshWorkspaces?.open(destination, id);
       if (!selected || ticket !== requestNumber.current) return;
       const url = new URL(selected.url);
-      url.searchParams.set('theme', localStorage.getItem('gamesparker-theme') || 'dark');
+      url.searchParams.set('theme', readBrowserPreference('gamesparker-theme') || 'dark');
       if (templateId) url.searchParams.set('playTemplate', templateId);
       setRemote(current => current?.id === selected.id && current.destination === selected.destination
         ? { ...current, name: selected.name }
@@ -357,6 +426,10 @@ function App() {
     setHostManagerPage(undefined);
   }, [remote?.destination, remote?.id]);
   const choose = useCallback((id: string) => {
+    if (competition) {
+      openStudioProject(id, 'workspace');
+      return;
+    }
     const target = remoteProjects.find(item => item.id === id);
     if (target) {
       void openRemote(target.destination, target.remoteId).catch(e => setNotificationError(describeError(e)));
@@ -367,8 +440,8 @@ function App() {
     setHomeVisible(false);
     setHostManagerPage(undefined);
     setProjectId(id);
-    localStorage.setItem('gamesparker-project', id);
-  }, [remoteProjects, openRemote]);
+    writeBrowserPreference('gamesparker-project', id);
+  }, [remoteProjects, openRemote, competition, openStudioProject]);
   const clearAgentNotification = useCallback((target: AgentNotificationTarget, message?: string) => {
     if (message) setNotificationError(message);
     setAgentNotification(current => current === target ? undefined : current);
@@ -397,7 +470,7 @@ function App() {
   }
   function updateProject(item: Project) {
     setBootstrap(previous => previous && {
-      ...previous, projects: previous.projects.map(project => project.id === item.id ? item : project),
+      ...previous, projects: previous.projects.map(project => project.id === item.id ? { ...project, ...item } : project),
     });
   }
   function projectRemoved(id: string) {
@@ -425,6 +498,12 @@ function App() {
       ...current, hostIds: [...new Set(current.hostIds.map(host => host === replacingId ? id : host))],
     }));
   }
+  async function saveStudioHost(input: { destination: string; name: string; hostKey?: string }) {
+    const host = await api<{ destination: string; name: string }>('/hosts/ssh', json('PUT', input));
+    setBootstrap(previous => previous && { ...previous, sshHosts: saveProjectHost(previous.sshHosts ?? [], host.destination, host.name) });
+    hostVerified({ kind: 'ssh', destination: host.destination });
+    return projectHostId({ kind: 'ssh', destination: host.destination });
+  }
   function openSettings(target: SettingsTarget = {}) {
     setHostManagerPage(current => ({ ...target, revision: (current?.revision ?? 0) + 1 }));
   }
@@ -436,18 +515,32 @@ function App() {
 
   if (waitingForBootstrap && startup?.isConnected) return null;
   if (!bootstrap) return <main className="splash"><Brand name />{error ? <><p role="status">{uiText("正在重新连接项目服务…")}</p><small>{uiText(error)}</small><button onClick={() => retryBootstrap(value => value + 1)}>{uiText("立即重试")}</button></> : <p role="status">{uiText("正在打开工作区")}</p>}</main>;
+  const showHome = () => {
+    if (competition) openStudioProject('');
+    else { setHostManagerPage(undefined); setHomeVisible(true); }
+  };
+  const homeScreen = <HomeScreen create={bootstrap.canCreate ? () => create() : undefined}
+    createTemplate={bootstrap.canCreate ? createTemplate : undefined} desktopPresentation={competition}
+    openTemplate={competition && !bootstrap.canCreate ? template => {
+      const item = projects?.find(project => isStudioProject(project) && project.templateId === template.id);
+      if (item) openStudioProject(item.id);
+    } : undefined} />;
   const openGuide = !remote && !bootstrap.trial ? () => setGuideOpen(true) : undefined;
   const guideHost = desktop?.agent ? 'local' : 'service';
-  const manageHosts = bootstrap.canCreate && !bootstrap.trial ? () => openSettings() : undefined;
-  const openPlugins = manageHosts ? () => openSettings({ initialPage: {
-    hostId: project && projectRunsOnDesktop(project) ? 'local' : currentHostId ?? 'service', section: 'plugins',
+  const canConfigureProjects = bootstrap.canCreate && !bootstrap.trial;
+  const canManageHosts = canConfigureProjects;
+  const manageHosts = competition ? () => openSettings({ initialSection: 'hosts' })
+    : canManageHosts ? () => openSettings() : undefined;
+  const openPlugins = canManageHosts ? () => openSettings({ initialPage: {
+    hostId: project && projectRunsOnDesktop(project) ? 'local' : currentHostId ?? 'service',
+    section: 'plugins',
   } }) : undefined;
   const appSettings = () => openSettings({ initialSection: 'appearance', initialPage: {
     hostId: remote ? projectHostId({ kind: 'ssh', destination: remote.destination }) : currentHostId ?? 'service', section: 'overview' } });
   const settingsInWorkspace = Boolean(remote || ((!bootstrap.trial || project) && bootstrap.setup.status !== 'pending'));
   const hostManager = hostManagerPage && <HostManagementDialog key={hostManagerPage.revision}
-    browseHost={browseHost} embedded={settingsInWorkspace} backLabel={uiText(settingsInWorkspace && homeVisible ? '返回主页' : '返回工作区')} localHostname={uiText("本机")}
-    hosts={hosts} canManage={Boolean(manageHosts)} language={language} onLanguage={setLanguage} openGuide={openGuide}
+    browseHost={browseHost} embedded={settingsInWorkspace} backLabel={uiText(settingsInWorkspace && homeShown ? '返回主页' : '返回工作区')} localHostname={uiText("本机")}
+    hosts={hosts} canManage={canManageHosts} desktopPresentation={competition} language={language} onLanguage={setLanguage} openGuide={openGuide}
     fonts={fonts} onFonts={setFonts}
     followupMode={followupMode} onFollowupMode={setFollowupMode}
     theme={themePreference} onTheme={setThemePreference} initialSection={hostManagerPage.initialSection}
@@ -455,11 +548,16 @@ function App() {
     const result = await checkHost(host);
     if (project && currentHostId === findProjectHost(hosts, projectHostId(host))?.id) connection.retry();
     return result;
-  }} save={saveHost}
+  }} save={saveHost} saveStudio={competition ? saveStudioHost : undefined}
     saveAppearance={(id, value) => setHostLooks(current => ({ ...current, [id]: value }))}
-    remove={id => {
-      if (id.startsWith('ssh:')) void desktop?.sshWorkspaces?.forgetPassword?.(id.slice(4)).catch(e => setNotificationError(describeError(e)));
-      setHostRegistrations(current => removeProjectHost(current, id));
+    remove={async id => {
+      if (competition && id.startsWith('ssh:')) {
+        await api('/hosts/ssh', json('DELETE', { destination: id.slice(4) }));
+        setBootstrap(previous => previous && { ...previous, sshHosts: removeProjectHost(previous.sshHosts ?? [], id) });
+      } else {
+        if (id.startsWith('ssh:')) void desktop?.sshWorkspaces?.forgetPassword?.(id.slice(4)).catch(e => setNotificationError(describeError(e)));
+        setHostRegistrations(current => removeProjectHost(current, id));
+      }
       setHostLooks(current => { const next = { ...current }; delete next[id]; return next; });
     }} initialPage={hostManagerPage.initialPage}
     project={remote ? undefined : project} updateProject={updateProject} onChanged={refreshCapabilities} close={() => setHostManagerPage(undefined)} />;
@@ -467,43 +565,50 @@ function App() {
     <TrialEntry trial={bootstrap.trial} error={error} enter={enterTrial} appSettings={appSettings} />
     {hostManager}
   </>;
-  if (!remote && bootstrap.setup.status === 'pending' && !(project && new URLSearchParams(location.search).get('project') === project.id)) return <>
+  if (!remote && bootstrap.setup.status === 'pending' && (competition || !(project && new URLSearchParams(location.search).get('project') === project.id))) return <>
     <FirstRun hostId={guideHost} canCreate={bootstrap.canCreate} runner={bootstrap.setup.runner} startAtConnection={bootstrap.setup.step === 'connect'} finish={async runner => {
       await saveSetup({ runner, status: 'completed', step: 'start' });
       setHomeVisible(true);
-    }} />
+    }} skip={competition && bootstrap.canCreate ? async runner => {
+      await saveSetup({ runner, status: 'skipped', step: 'start' });
+      setHomeVisible(true);
+    } : undefined} />
     {hostManager}
   </>;
   return <>
-    {(remote || !project) ? <div className="workspace shared-project-shell" data-screen={hostManager ? 'settings' : homeVisible || !remote ? 'home' : undefined}>
+    {(remote || !project) ? <div className="workspace shared-project-shell" data-screen={hostManager ? 'settings' : homeVisible || !remote ? 'home' : undefined} data-competition={competition || undefined}>
       <WorkspaceRail picker={{ projects: listedProjects, currentId: remote ? 'remote/' + encodeURIComponent(remote.destination) + '/' + remote.id : '',
         hosts, hostChecks, preferences: projectPreferences, onPreferences: setProjectPreferences, choose, configureProject: setProjectSettingsForRail, changeProjectIcon: setProjectIcon, deleteProject: setProjectToDelete, localHostname: uiText("本机") }}
-        home={homeVisible} showHome={() => { setHostManagerPage(undefined); setHomeVisible(true); }}
+        home={homeShown} showHome={showHome}
         canCreate={bootstrap.canCreate} create={create} manageHosts={manageHosts} appSettings={appSettings}
-        themePreference={themePreference} onTheme={setThemePreference}
+        themePreference={themePreference} onTheme={setThemePreference} desktopPresentation={competition}
         openPicker={() => document.querySelector<HTMLButtonElement>('.project-picker-trigger')?.click()} />
       {remote && !hostManager && !homeVisible && <div aria-hidden="true" className="remote-window-grip">
         {dragRanges.map(range => <i key={range.left} style={range} />)}
       </div>}
       {remote && <iframe key={remote.url} ref={remoteFrame} className="remote-project-content" title={remote.name} src={remote.url} onLoad={syncRemoteWorkspace}
         hidden={Boolean(hostManager || homeVisible)} sandbox="allow-scripts allow-same-origin allow-forms allow-downloads allow-modals" />}
-      {(homeVisible || !remote) && <HomeScreen create={bootstrap.canCreate ? () => create() : undefined}
-        createTemplate={bootstrap.canCreate ? createTemplate : undefined} />}
+      {(homeShown || !remote) && homeScreen}
       {hostManager}
-    </div> : project && projects ? <Workspace key={project.id} active={embeddedVisible} project={project} projects={listedProjects} runner={bootstrap.setup.runner} followupMode={followupMode} choose={choose}
-      templatePreview={templatePreview?.projectId === project.id ? templatePreview.templateId : undefined} onTemplateOpened={templateOpened}
+    </div> : project && projects ? <Workspace key={project.id} active={embeddedVisible} competition={competition} project={project} projects={listedProjects} runner={bootstrap.setup.runner} followupMode={followupMode} choose={choose}
+      layoutRevision={competition && project.role === 'reviewer' ? studioTemplate?.entry.versionId : undefined}
+      templatePreview={studioLaunch === 'play' || studioLaunch === 'portrait' ? studioTemplate?.templateId
+        : templatePreview?.projectId === project.id ? templatePreview.templateId : undefined}
+      defaultTemplatePreview={competition && studioLaunch !== 'assets' && (studioTemplate?.templateDefault || project.role === 'reviewer') ? studioTemplate?.templateId : undefined}
+      templatePreviewOrientation={studioLaunch === 'portrait' ? 'portrait' : undefined}
+      templateAssets={studioLaunch === 'assets'} onTemplateOpened={templateOpened}
       agentNotification={agentNotification?.projectId === project.id ? agentNotification : undefined} onAgentNotificationHandled={clearAgentNotification}
       hosts={hosts} hostChecks={hostChecks} projectPreferences={projectPreferences} onProjectPreferences={setProjectPreferences} manageHosts={manageHosts}
-      create={create} openGuide={openGuide} appSettings={appSettings} openPlugins={openPlugins} settings={manageHosts ? () => openModelSettings(project) : undefined}
-      configureProject={bootstrap.canCreate && !bootstrap.trial ? (project, connectSvn) => setProjectSettings({ project, connectSvn }) : undefined}
-      changeProjectIcon={bootstrap.canCreate && !bootstrap.trial ? setProjectIcon : undefined}
-      deleteProject={!bootstrap.trial ? setProjectToDelete : undefined}
+      create={create} openGuide={openGuide} appSettings={appSettings} openPlugins={openPlugins} settings={canManageHosts ? () => openModelSettings(project) : undefined}
+      configureProject={canConfigureProjects ? (project, connectSvn) => setProjectSettings({ project, connectSvn }) : undefined}
+      changeProjectIcon={canConfigureProjects ? setProjectIcon : undefined}
+      deleteProject={!bootstrap.trial && bootstrap.canCreate ? setProjectToDelete : undefined}
       canCreate={bootstrap.canCreate} connection={connection} trial={bootstrap.trial} capabilitiesRevision={capabilitiesRevision}
       theme={theme} themePreference={themePreference} onTheme={setThemePreference}
-      showHome={() => { setHostManagerPage(undefined); setHomeVisible(true); }} settingsPanel={hostManager}
-      localHostname={uiText("本机")} clientVersion={desktopIdentity?.version ?? (embeddedProject && new URLSearchParams(location.search).get('clientVersion') || workspacePackage.version)}
-      home={homeVisible ? <HomeScreen create={bootstrap.canCreate ? () => create() : undefined}
-        createTemplate={bootstrap.canCreate ? createTemplate : undefined} /> : undefined} /> : null}
+      showHome={showHome} settingsPanel={hostManager}
+      localHostname={uiText("本机")} clientVersion={desktopIdentity?.version ?? (competition ? desktopPackage.version
+        : embeddedProject && new URLSearchParams(location.search).get('clientVersion') || workspacePackage.version)}
+      home={homeShown ? homeScreen : undefined} /> : null}
     {sampleId && project?.id === sampleId && sample?.id === sampleId && sample.state !== 'ready' &&
       <div className="sample-setup-notice" role={sample.state === 'failed' ? 'alert' : 'status'}>
         {sample.state === 'failed' ? <>
@@ -515,35 +620,26 @@ function App() {
     {projectIcon && <ProjectIconDialog project={projectIcon} close={() => setProjectIcon(undefined)} saved={updateProject} />}
     {projectToDelete && <ProjectDeleteDialog key={'delete-' + projectToDelete.id} project={projectToDelete}
       close={() => setProjectToDelete(undefined)} removed={projectRemoved} />}
-    {configuringProject && <ProjectSettingsDialog project={configuringProject} connectSvn={projectSettings?.connectSvn}
+    {configuringProject && <ProjectSettingsDialog project={configuringProject} connectSvn={projectSettings?.connectSvn} hosted={competition}
+      sshHosts={competition ? hosts.filter(host => host.host?.kind === 'ssh') : undefined}
+      manageHosts={competition ? () => { setProjectSettings(undefined); openSettings({ initialSection: 'hosts' }); } : undefined}
       hostName={findProjectHost(hosts, projectHostId(configuringProject.location?.host))?.name ?? location.host}
       close={() => setProjectSettings(undefined)} saved={updateProject}
       openAgentSettings={() => {
         setProjectSettings(undefined); openModelSettings(configuringProject);
       }} />}
-    {creating && <ProjectCreateDialog openRemote={openRemote} hosts={hosts} hostVerified={hostVerified} startingHost={creating.host} template={creating.template} close={() => setCreating(undefined)}
+    {creating && <ProjectCreateDialog hosted={competition} openRemote={openRemote} hosts={hosts} hostVerified={hostVerified} startingHost={creating.host} template={creating.template} close={() => setCreating(undefined)}
       created={item => { openProject(item, creating.template?.id); setCreating(undefined); }} />}
-    {guideOpen && openGuide && <GuideDialog hostId={guideHost} canCreate={bootstrap.canCreate} runner={bootstrap.setup.runner}
+    {guideOpen && openGuide && <GuideDialog hostId={guideHost} canCreate={bootstrap.canCreate} desktopPresentation={competition} runner={bootstrap.setup.runner}
       close={() => { setGuideOpen(false); refreshCapabilities(); }} finish={async runner => {
         if (bootstrap.setup.status !== 'completed' || bootstrap.setup.runner !== runner) {
           await saveSetup({ runner, status: 'completed', step: 'start' });
         }
-      }} />}
+      }} skip={competition && bootstrap.canCreate ? async runner => {
+        await saveSetup({ runner, status: 'skipped', step: 'start' });
+      } : undefined} />}
     {notificationError && <p className="main-alert notification-error error" role="alert">{notificationError} <button aria-label={uiText("关闭提示")} onClick={() => setNotificationError('')}>×</button></p>}
   </>;
-}
-
-function playStartup(screen: HTMLElement | null) {
-  if (!screen) return;
-  const sound = screen.querySelector('audio');
-  screen.addEventListener('animationend', function playSnap(event) {
-    if (event.animationName !== 'startup-drop') return;
-    this.removeEventListener('animationend', playSnap);
-    void sound?.play().catch(() => {});
-  });
-  screen.dataset.playing = '';
-  const animations = screen.getAnimations({ subtree: true });
-  if (animations.length) return Promise.allSettled(animations.map(animation => animation.finished));
 }
 
 function WorkspaceRecovery() {

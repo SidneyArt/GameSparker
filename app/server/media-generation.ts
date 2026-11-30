@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
+import type { LookupFunction } from 'node:net';
 import { Readable } from 'node:stream';
 import { setTimeout as delay } from 'node:timers/promises';
 import sharp from 'sharp';
 import { AppError } from './config.ts';
+import { hasStudioModelForward, studioModelSocketLookup } from './studio-network.ts';
 import { isCustomMediaProvider, mediaExtensions, mediaPresets, meshyTextTo3DModels } from '../shared/media-services.ts';
 import type { MediaProvider, MediaUse } from '../shared/media-services.ts';
 import type { BoardAnimation, BoardGenerationRequest } from '../shared/whiteboard-generation.ts';
@@ -44,11 +46,12 @@ async function bytes(response: Response, limit: number) {
   return Buffer.concat(parts, size);
 }
 const maxAudio = 24 * 1024 ** 2;
-function requestCustomMedia(url: string, headers: Record<string, string>, body: string, signal: AbortSignal): Promise<Response> {
+function requestCustomMedia(url: string, headers: Record<string, string>, body: string, signal: AbortSignal, lookup?: LookupFunction): Promise<Response> {
   // Large local models can spend several minutes loading and rendering before sending any headers.
   const send = url.startsWith('https:') ? httpsRequest : httpRequest;
   return new Promise((resolve, reject) => {
-    const request = send(url, { method: 'POST', headers: { ...headers, 'Content-Length': Buffer.byteLength(body).toString() }, signal }, incoming => {
+    const request = send(url, { method: 'POST', headers: { ...headers, 'Content-Length': Buffer.byteLength(body).toString() }, signal,
+      ...(lookup && { lookup, agent: false }) }, incoming => {
       const status = incoming.statusCode ?? 502;
       const mime = incoming.headers['content-type'];
       if (status < 200 || status >= 300) {
@@ -89,8 +92,8 @@ export async function generateMedia(connection: Connection, use: MediaUse, promp
       aspectRatio: board.ratio, style: board.style, duration: board.seconds, referenceMode: board.videoMode,
       ...(references.length ? { references } : {}),
     }) });
-    const response = options.fetch ? await options.fetch(url, { method: 'POST', redirect: 'error', signal: options.signal, headers, body })
-      : await requestCustomMedia(url, headers, body, options.signal);
+    const response = options.fetch || hasStudioModelForward(url) ? await api(url, { method: 'POST', redirect: 'error', signal: options.signal, headers, body })
+      : await requestCustomMedia(url, headers, body, options.signal, await studioModelSocketLookup(url));
     const mime = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() ?? '';
     const expected = use === 'model3d' ? 'model/' : use === 'image' || use === 'video' ? use + '/' : 'audio/';
     if (!response.ok || !mime.startsWith(expected) || !Object.hasOwn(mediaExtensions, mime)) {

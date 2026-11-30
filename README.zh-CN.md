@@ -225,4 +225,5 @@ Game Sparker 采用 [Apache License 2.0](./LICENSE)。第三方素材和依赖�
 - [操作教程和快捷键](./docs/README.md)
 - [架构概览](./ARCHITECTURE.md)
 - [Windows 发布与更新](./app/README.md#windows-发布与更新)
+- [网页工作区与魔搭部署](./app/deploy/modelscope.md)
 - [素材与依赖来源](./app/素材与依赖来源.md)

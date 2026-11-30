@@ -610,7 +610,7 @@ dialog::backdrop { background: #192619b8; }
     <p id="land-description" class="land-copy"></p>
     <p id="land-note" class="shop-note" role="status"></p>
     <div class="land-actions">
-      <button class="wood" type="button" id="cancel-land" autofocus>取消</button>
+      <button class="wood" type="button" id="cancel-land">取消</button>
       <button class="green" type="button" id="buy-land">购买并开垦</button>
     </div>
   </dialog>
@@ -1383,6 +1383,7 @@ function openLand(plot) {
   note.dataset.tone = coins < price ? 'error' : '';
   byId('buy-land').disabled = coins < price;
   landDialog.showModal();
+  byId('cancel-land').focus({ preventScroll: true });
 }
 
 function buyLand() {

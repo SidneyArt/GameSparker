@@ -141,15 +141,16 @@ export function DocumentEditor({ source, mode, readOnly, api, onChange, onPositi
 }
 
 
-export default function MarkdownPreview({ version, versioned = true, inspector, toolsVisible, showTools, save, drafts, onSelection }: {
-  version: Version; versioned?: boolean; inspector: HTMLElement | null; toolsVisible: boolean; showTools(): void;
+export default function MarkdownPreview({ version, versioned = true, inspector, toolsVisible, showTools, save, drafts, onSelection, desktopPresentation }: {
+  version: Version; versioned?: boolean; desktopPresentation?: boolean; inspector: HTMLElement | null; toolsVisible: boolean; showTools(): void;
   save?(source: string): Promise<void>; drafts: Map<string, string>; onSelection?(excerpt?: MarkdownExcerpt): void;
 }) {
   const [source, setSource] = useState<string>();
   const initialDraft = useRef(drafts.get(version.id));
   const [draft, setDraft] = useState('');
-  const [mode, setMode] = useState<Mode>(save ? 'live' : 'reading');
-  const [editorStarted, setEditorStarted] = useState(Boolean(save));
+  const startWithLive = Boolean(save || desktopPresentation);
+  const [mode, setMode] = useState<Mode>(startWithLive ? 'live' : 'reading');
+  const [editorStarted, setEditorStarted] = useState(startWithLive);
   const [position, setPosition] = useState(0);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -224,7 +225,9 @@ export default function MarkdownPreview({ version, versioned = true, inspector, 
     <div className="preview-tools markdown-toolbar">
       <div className="markdown-modes" role="group" aria-label={uiText("Markdown 显示模式")}>
         {documentModes.map(([value, label, icon]) => <button type="button" key={value} className="plain"
-          aria-pressed={mode === value} onClick={() => chooseMode(value)} disabled={source === undefined}><Icon name={icon} />{label}</button>)}
+          aria-pressed={mode === value} onClick={() => chooseMode(value)} disabled={source === undefined}
+          title={!save && desktopPresentation && value === 'live' ? uiText('当前工程处于只读状态。') : undefined}>
+          <Icon name={icon} />{uiText(label)}</button>)}
       </div>
       <div className="markdown-actions">
         {dirty && <><small>{save ? uiText("有未保存的修改") : uiText("文件已更新，可复制此处未保存的修改")}</small><button className="primary" disabled={saving || !save} onClick={() => void persist()}>

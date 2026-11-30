@@ -220,8 +220,13 @@ export function useAgentSessions(projectId: string) {
     if (!tabId) openTab(conversation.id);
     return conversation;
   }
+  function openDraft() {
+    const tab = newTab();
+    setOpen(current => ({ tabs: [...current?.tabs ?? [], tab], active: tab.id }));
+    setHistory(false);
+  }
   return { tabs: open?.tabs ?? [], active: open?.active, conversations, history, setHistory, error, loading,
-    path, refresh, select, openTab, openSubagent, closeTabs, moveTab, updateTabs, remember, create, details, report, activityOf };
+    path, refresh, select, openTab, openSubagent, closeTabs, moveTab, updateTabs, remember, create, openDraft, details, report, activityOf };
 }
 
 type Sessions = ReturnType<typeof useAgentSessions>;

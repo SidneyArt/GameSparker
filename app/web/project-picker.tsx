@@ -20,6 +20,7 @@ interface PickerProps {
   preferences: ProjectListPreferences;
   hostChecks?: Readonly<Record<string, HostCheck>>;
   localHostname?: string;
+  desktopPresentation?: boolean;
   onPreferences(preferences: ProjectListPreferences): void;
   choose(id: string): void;
   configureProject?(item: Project): void;
@@ -41,12 +42,12 @@ export function projectHostForCreation(hosts: ProjectHostEntry[], preferences: P
   return hosts.find(host => host.id === preferences.hostIds[0])?.host ?? undefined;
 }
 
-function useProjectContextMenu({ configureProject, changeProjectIcon, deleteProject, hideProject }:
-  Pick<PickerProps, 'configureProject' | 'changeProjectIcon' | 'deleteProject'> & { hideProject?(item: Project): void }) {
+function useProjectContextMenu({ configureProject, changeProjectIcon, deleteProject, hideProject, desktopPresentation }:
+  Pick<PickerProps, 'configureProject' | 'changeProjectIcon' | 'deleteProject' | 'desktopPresentation'> & { hideProject?(item: Project): void }) {
   const [request, setRequest] = useState<MenuPosition & { project: Project }>();
   const canEdit = (project: Project) => project.role === 'owner' && !project.id.startsWith('remote/');
   function projectMenuTrigger(project: Project): ButtonHTMLAttributes<HTMLButtonElement> | undefined {
-    if (!hideProject && !(canEdit(project) && (configureProject || changeProjectIcon || deleteProject))) return;
+    if (!desktopPresentation && !hideProject && !(canEdit(project) && (configureProject || changeProjectIcon || deleteProject))) return;
     function open(anchor: HTMLButtonElement, x?: number, y?: number) {
       const bounds = anchor.getBoundingClientRect();
       setRequest({ project, anchor, x: x ?? bounds.left, y: y ?? bounds.bottom });
@@ -66,10 +67,14 @@ function useProjectContextMenu({ configureProject, changeProjectIcon, deleteProj
   }
   const items: AssetMenuItem[] = [];
   if (request && hideProject) items.push({ label: uiText('从侧栏隐藏'), icon: 'eyeOff', run: () => hideProject(request.project) });
-  if (request && canEdit(request.project)) {
-    if (changeProjectIcon) items.push({ label: uiText("更换图标"), icon: 'image', run: () => changeProjectIcon(request.project) });
-    if (configureProject) items.push({ label: uiText("工程设置"), icon: 'settings', run: () => configureProject(request.project) });
-    if (deleteProject) items.push({ label: uiText("删除工程"), icon: 'trash', separator: true, destructive: true, run: () => deleteProject(request.project) });
+  if (request && (canEdit(request.project) || desktopPresentation)) {
+    const writable = canEdit(request.project);
+    if (changeProjectIcon || desktopPresentation) items.push({ label: uiText("更换图标"), icon: 'image', disabled: !writable || !changeProjectIcon,
+      run: () => changeProjectIcon?.(request.project) });
+    if (configureProject || desktopPresentation) items.push({ label: uiText("工程设置"), icon: 'settings', disabled: !writable || !configureProject,
+      run: () => configureProject?.(request.project) });
+    if (deleteProject || desktopPresentation) items.push({ label: uiText("删除工程"), icon: 'trash', separator: true, destructive: true,
+      disabled: !writable || !deleteProject, run: () => deleteProject?.(request.project) });
   }
   const projectMenu = request && items.length > 0 && <ContextMenu name={request.project.name} className="project-context-menu"
     request={request} onClose={() => setRequest(current => current === request ? undefined : current)} items={items} />;
@@ -146,7 +151,7 @@ export function ProjectRail({ projects, currentId, hosts, preferences, onPrefere
             const target = visible[index + (after ? 1 : -1)];
             if (target) { event.preventDefault(); reorder(item.id, target.id, after); }
           }}>
-          <ProjectIcon project={item} />
+          <ProjectIcon project={item} rail />
           {preferences.showHostIcons !== false && <span className="project-host-badge" aria-hidden="true"><HostLogo host={host} /></span>}
         </button>;
       })}
@@ -354,11 +359,11 @@ export function ProjectPickerPopover({ create, manageHosts, ...props }: PickerPr
         configureProject={props.configureProject ? item => { close(); props.configureProject?.(item); } : undefined}
         changeProjectIcon={props.changeProjectIcon ? item => { close(); props.changeProjectIcon?.(item); } : undefined}
         deleteProject={props.deleteProject ? item => { close(); props.deleteProject?.(item); } : undefined} />}
-      {(create || manageHosts) && <footer className="project-picker-footer">
-        {manageHosts && <button className="plain" type="button" onClick={() => { close(); manageHosts(); }}>
+      {(create || manageHosts || props.desktopPresentation) && <footer className="project-picker-footer">
+        {(manageHosts || props.desktopPresentation) && <button className="plain" type="button" disabled={!manageHosts} onClick={() => { close(); manageHosts?.(); }}>
           <Icon name="hosts" />{uiText("主机管理")}</button>}
-        {create && <button type="button" className="project-picker-create"
-          onClick={() => { close(); create(projectHostForCreation(props.hosts, preferences)); }}>
+        {(create || props.desktopPresentation) && <button type="button" className="project-picker-create" disabled={!create}
+          onClick={() => { close(); create?.(projectHostForCreation(props.hosts, preferences)); }}>
           <Icon name="plus" />{uiText("新建工程")}</button>}
       </footer>}
     </div>

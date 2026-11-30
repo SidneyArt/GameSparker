@@ -1,6 +1,9 @@
 import type { BrowserTarget } from './desktop.ts';
 import type { BrowserTab } from './html-browser.tsx';
 import { restoreBrowserViewport } from './browser-viewport-presets.ts';
+import { readBrowserPreference } from './browser-preferences.ts';
+import { localHtmlId } from './studio-local-shortcuts.ts';
+import { previewLocationSuffix } from './studio-playtest.ts';
 
 export const sides = ['left', 'right'] as const;
 export type Side = typeof sides[number];
@@ -31,15 +34,19 @@ function restoredTarget(target: BrowserTarget | undefined, project: string): Bro
   if (target?.kind === 'document' && typeof target.document?.filename === 'string'
     && typeof target.document.previewUrl === 'string' && target.document.previewUrl.startsWith('/api/projects/' + project + '/')
     && /^\/api\/projects\/[\da-f-]+\/(?:assets\/[\da-f-]+\/versions\/[\da-f-]+\/html-preview|(?:conversations\/[\da-f-]+\/)?runs\/[\da-f-]+\/html-game(?:\?revision=[a-f0-9]{64})?)$/i.test(target.document.previewUrl)) {
-    return { kind: 'document', document: { filename: target.document.filename, previewUrl: target.document.previewUrl } };
+    return { kind: 'document', document: { filename: target.document.filename, previewUrl: target.document.previewUrl,
+      locationSuffix: previewLocationSuffix(target.document.locationSuffix) } };
   }
+  if (target?.kind === 'document' && typeof target.document?.filename === 'string' && typeof target.document.previewUrl === 'string'
+    && localHtmlId(target.document.previewUrl)) return { kind: 'document', document: { filename: target.document.filename, previewUrl: target.document.previewUrl } };
 }
 
-export function readLayout(project: string, storage?: Pick<Storage, 'getItem'>): WorkspaceLayout {
+export function readLayout(project: string, storage?: Pick<Storage, 'getItem'>, revision?: string): WorkspaceLayout {
   try {
-    const saved = JSON.parse((storage ?? localStorage).getItem(layoutKey(project)) ?? 'null');
+    const key = layoutKey(project);
+    const saved = JSON.parse((storage ? storage.getItem(key) : readBrowserPreference(key)) ?? 'null');
     const result = defaults();
-    if (!saved || !Array.isArray(saved.left?.ids) || !Array.isArray(saved.right?.ids)) return result;
+    if (!saved || (revision !== undefined && saved.revision !== revision) || !Array.isArray(saved.left?.ids) || !Array.isArray(saved.right?.ids)) return result;
     const known = new Set<string>(fixedTabs);
     const validId = (id: unknown): id is string => typeof id === 'string' && /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(id) && !known.has(id);
     for (const item of Array.isArray(saved.browsers) ? saved.browsers : []) {

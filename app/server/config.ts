@@ -56,10 +56,10 @@ export interface ModelConfig {
   defaultLevel?: ReasoningLevel;
 }
 
-export function readConfig(env: NodeJS.ProcessEnv) {
+export function readConfig(env: NodeJS.ProcessEnv, { embeddedDatabase = false } = {}) {
   const options = envSchema.parse(env);
   const desktopWorkspaceToken = options.GAMESPARKER_DESKTOP_WORKSPACE_TOKEN;
-  const database = desktopWorkspaceToken === undefined
+  const database = desktopWorkspaceToken === undefined && !embeddedDatabase
     ? { databaseUrl: databaseUrl.parse(options.DATABASE_URL), desktopWorkspaceToken }
     : { databaseUrl: undefined, desktopWorkspaceToken };
   const host = desktopWorkspaceToken ? '127.0.0.1' : options.GAMESPARKER_BIND;

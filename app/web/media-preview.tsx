@@ -10,6 +10,7 @@ import { desktop } from './desktop.ts';
 import type { Theme } from './desktop.ts';
 import { MediaThumbnail } from './media-thumbnail.tsx';
 import { MediaTrimTimeline } from './media-trim-timeline.tsx';
+import { finiteVideoDuration } from './video-source.ts';
 import { videoToolLabels, type VideoTool } from './video-tool-source.ts';
 import { Icon, ToolPopover } from './workspace-chrome.tsx';
 import './media-preview.css';
@@ -170,8 +171,9 @@ interface PreviewInspector {
 type SaveTrim = (start: number, end: number, id: string) => Promise<void>;
 type SaveVideo = (tool: VideoTool, files: { file: File; operation: string }[], signal: AbortSignal) => Promise<void>;
 
-function TimedMediaPreview({ version, versioned, video, saveTrim, saveVideo, annotationActions }: {
+function TimedMediaPreview({ version, versioned, video, saveTrim, saveVideo, annotationActions, desktopPresentation }: {
   version: Version; versioned: boolean; video: boolean; saveTrim?: SaveTrim; saveVideo?: SaveVideo; annotationActions?: AnnotationActions;
+  desktopPresentation?: boolean;
 }) {
   const section = useRef<HTMLElement>(null);
   const element = useRef<HTMLMediaElement | null>(null);
@@ -226,6 +228,17 @@ function TimedMediaPreview({ version, versioned, video, saveTrim, saveVideo, ann
     clipPlayback.current++;
     if (clipFrame.current !== undefined) cancelAnimationFrame(clipFrame.current);
   }, []);
+  useEffect(() => {
+    const player = element.current;
+    if (!trimOpen || !(player instanceof HTMLVideoElement) || (Number.isFinite(player.duration) && player.duration > 0)) return;
+    const probe = new AbortController();
+    void finiteVideoDuration(player, probe.signal).then(value => {
+      if (!probe.signal.aborted) setDuration(value);
+    }).catch(cause => {
+      if (!probe.signal.aborted) setTrimError(describeError(cause));
+    });
+    return () => probe.abort();
+  }, [trimOpen]);
   useEffect(() => {
     const media = element.current;
     if (!media || !ready || !trimOpen) return;
@@ -338,7 +351,7 @@ function TimedMediaPreview({ version, versioned, video, saveTrim, saveVideo, ann
 
   const mediaProps = {
     ref: (media: HTMLMediaElement | null) => { element.current = media; },
-    src: version.fileUrl, preload: 'metadata' as const, muted, loop: repeat && !audition,
+    src: version.fileUrl, preload: video && trimOpen ? 'auto' as const : 'metadata' as const, muted, loop: repeat && !audition,
     onDurationChange: () => {
       const value = element.current?.duration ?? 0;
       setDuration(Number.isFinite(value) ? value : 0);
@@ -352,7 +365,8 @@ function TimedMediaPreview({ version, versioned, video, saveTrim, saveVideo, ann
 
   return <section className="time-media-preview" data-video={video} data-expanded={expanded || undefined} ref={section} aria-label={video ? uiText("视频预览") : uiText("音频预览")}>
     <div className="media-stage">
-      {annotationActions && <div className="model-viewport-actions"><AnnotationButton actions={annotationActions} disabled={!ready} capture={() => {
+      {(annotationActions || desktopPresentation) && <div className="model-viewport-actions"><AnnotationButton actions={annotationActions}
+        showUnavailable={desktopPresentation} disabled={!ready} capture={() => {
         const media = element.current!;
         media.pause();
         let canvas: HTMLCanvasElement;
@@ -426,7 +440,8 @@ function TimedMediaPreview({ version, versioned, video, saveTrim, saveVideo, ann
               <Icon name={audition ? 'pause' : 'play'} />{audition ? uiText("停止片段预览") : uiText("预览片段")}
             </button>
             <button type="button" className="plain" disabled={trimming} onClick={() => resetClip(true)}>{uiText("取消")}</button>
-            <button type="button" className="primary" disabled={!saveTrim || !shorter || trimming} onClick={() => void persistTrim()}>
+            <button type="button" className="primary" disabled={!saveTrim || !shorter || trimming}
+              title={!saveTrim ? uiText('当前工程处于只读状态。') : undefined} onClick={saveTrim ? () => void persistTrim() : undefined}>
               {trimming ? uiText("正在剪辑…") : versioned ? uiText("保存为新版本") : uiText("保存文件")}
             </button>
           </div>
@@ -455,12 +470,12 @@ function TimedMediaPreview({ version, versioned, video, saveTrim, saveVideo, ann
             }}>{[0.5, 0.75, 1, 1.25, 1.5, 2].map(speed => <option value={speed} key={speed}>{speed}×</option>)}</select>
             <Icon name="down" />
           </div>
-          {saveTrim && <button type="button" className="media-button" aria-label={uiText("快速剪辑")} title={trimOpen ? uiText("关闭快速剪辑") : uiText("快速剪辑")}
+          {(saveTrim || desktopPresentation) && <button type="button" className="media-button" aria-label={uiText("快速剪辑")} title={trimOpen ? uiText("关闭快速剪辑") : uiText("快速剪辑")}
             aria-pressed={trimOpen} disabled={unplayable || trimming} onClick={() => {
               if (trimOpen) resetClip(true);
               else { element.current?.pause(); setTrimOpen(true); }
             }}><Icon name="scissors" /></button>}
-          {video && saveVideo && !unplayable && <ToolPopover label="" title={uiText('小工具')} icon="wrench" menuWidth={164} placement="above">{close => <>
+          {video && (saveVideo || desktopPresentation) && !unplayable && <ToolPopover label="" title={uiText('小工具')} icon="wrench" menuWidth={164} placement="above">{close => <>
             {(Object.keys(videoToolLabels) as VideoTool[]).map(tool => <button type="button" key={tool} disabled={trimming} onClick={() => {
               element.current?.pause(); close(); setVideoTool(tool);
             }}><Icon name={tool === 'video-chroma-key' ? 'scissors' : 'grid'} />{uiText(videoToolLabels[tool])}</button>)}
@@ -471,31 +486,33 @@ function TimedMediaPreview({ version, versioned, video, saveTrim, saveVideo, ann
         </div>
       </div>
     </div>
-    {videoTool && saveVideo && <Suspense fallback={<p role="status" className="empty-note">{uiText('正在打开视频处理工具…')}</p>}>
+    {videoTool && (saveVideo || desktopPresentation) && <Suspense fallback={<p role="status" className="empty-note">{uiText('正在打开视频处理工具…')}</p>}>
       <VideoToolDialog key={videoTool} tool={videoTool} source={{ url: version.fileUrl, name: version.filename, poster: version.thumbnailUrl }}
-        close={() => setVideoTool(undefined)} save={async (files, signal) => {
+        close={() => setVideoTool(undefined)} desktopPresentation={desktopPresentation} save={saveVideo ? async (files, signal) => {
           const items = files.map(({ file }) => {
             const operation = toolOperations.current.get(file) ?? operationId();
             toolOperations.current.set(file, operation);
             return { file, operation };
           });
           await saveVideo(videoTool, items, signal);
-        }} />
+        } : undefined} />
     </Suspense>}
   </section>;
 }
 
-function HtmlAssetPreview({ version, annotationActions }: { version: Version; annotationActions?: AnnotationActions }) {
+function HtmlAssetPreview({ version, annotationActions, desktopPresentation }: {
+  version: Version; annotationActions?: AnnotationActions; desktopPresentation?: boolean;
+}) {
   const frame = useRef<HTMLIFrameElement>(null);
   return <section className="html-browser">
-    <AnnotationButton actions={annotationActions} importSource={version.filename} capture={() => captureHtmlFrame(frame.current!, version.filename + ' · V' + version.ordinal)} />
+    <AnnotationButton actions={annotationActions} showUnavailable={desktopPresentation} importSource={version.filename} capture={() => captureHtmlFrame(frame.current!, version.filename + ' · V' + version.ordinal)} />
     <iframe ref={frame} title={version.filename} src={version.fileUrl.replace(/\/file$/, '/html-preview')} sandbox="allow-scripts" referrerPolicy="no-referrer" />
   </section>;
 }
 
 export function MediaPreview({ version, versioned = true, theme, comparing, versions, inspector, toolsVisible, showTools, onCompare, onExit, saveMarkdown, markdownDrafts, onMarkdownSelection,
-  saveTrim, saveVideo, saveModel, onModelPictures, annotationActions }: PreviewInspector & {
-  version: Version; versioned?: boolean; theme: Theme; comparing: Version | null; versions: Version[];
+  saveTrim, saveVideo, saveModel, onModelPictures, annotationActions, desktopPresentation }: PreviewInspector & {
+  version: Version; versioned?: boolean; theme: Theme; comparing: Version | null; versions: Version[]; desktopPresentation?: boolean;
   onCompare(version: Version): void; onExit(): void; saveMarkdown?(source: string): Promise<void>;
   markdownDrafts: Map<string, string>;
   onMarkdownSelection?(excerpt?: MarkdownExcerpt): void;
@@ -512,11 +529,14 @@ export function MediaPreview({ version, versioned = true, theme, comparing, vers
     <a className="button" href={version.fileUrl} download={version.filename}>{uiText("下载 .blend 源文件")}</a>
   </section>;
   if (kind === 'model') return <Suspense fallback={<p className="empty-note" role="status">{uiText("正在加载 3D 查看器…")}</p>}>
-    <ModelPreview {...controls} version={version} theme={theme} comparing={versioned ? comparing : null} versions={versions} onCompare={onCompare} onExit={onExit} save={saveModel} onPictures={onModelPictures} annotationActions={annotationActions} />
+    <ModelPreview {...controls} version={version} theme={theme} comparing={versioned ? comparing : null} versions={versions} onCompare={onCompare} onExit={onExit} save={saveModel} onPictures={onModelPictures}
+      annotationActions={annotationActions} desktopPresentation={desktopPresentation} />
   </Suspense>;
-  if (kind === 'html') return <HtmlAssetPreview version={version} annotationActions={annotationActions} />;
+  if (kind === 'html') return <HtmlAssetPreview version={version} annotationActions={annotationActions} desktopPresentation={desktopPresentation} />;
   if (kind === 'markdown') return <Suspense fallback={<p className="empty-note" role="status">{uiText("正在加载 Markdown…")}</p>}>
-    <MarkdownPreview {...controls} key={version.id} version={version} save={saveMarkdown} drafts={markdownDrafts} onSelection={onMarkdownSelection} />
+    <MarkdownPreview {...controls} key={version.id} version={version} save={saveMarkdown} drafts={markdownDrafts} onSelection={onMarkdownSelection}
+      desktopPresentation={desktopPresentation} />
   </Suspense>;
-  return <TimedMediaPreview key={version.id} version={version} versioned={versioned} video={kind === 'video'} saveTrim={saveTrim} saveVideo={saveVideo} annotationActions={annotationActions} />;
+  return <TimedMediaPreview key={version.id} version={version} versioned={versioned} video={kind === 'video'} saveTrim={saveTrim} saveVideo={saveVideo}
+    annotationActions={annotationActions} desktopPresentation={desktopPresentation} />;
 }

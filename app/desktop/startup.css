@@ -14,7 +14,7 @@
   font-family: 'Segoe UI', sans-serif;
 }
 :root[data-theme='light'] #startup { background: var(--base, #fff); color: var(--text, #242529); --brand-mark: #303338; }
-#startup[data-native] { background: #161a20; color: #dcdde0; }
+:root #startup[data-native] { background: #161a20; color: #dcdde0; --brand-mark: #d9dde3; }
 #startup[data-native] canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .startup-drag { position: fixed; inset: 0 0 auto; z-index: 31; height: 41px; -webkit-app-region: drag; }
 #startup svg { width: 104px; height: auto; overflow: visible; display: block; }

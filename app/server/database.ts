@@ -12,10 +12,10 @@ export async function openDatabase(connectionString: string) {
   return initialize(new pg.Pool({ connectionString, max: 12, statement_timeout: 15_000 }));
 }
 
-export async function openDesktopDatabase(dataDir: string) {
+export async function openDesktopDatabase(dataDir: string, loadDataDir?: Blob) {
   const { PGlite } = await import('@electric-sql/pglite');
   const { createPgConfig } = await import('@electric-sql/pglite/node-postgres');
-  const database = await PGlite.create(await desktopDatabaseDirectory(dataDir));
+  const database = await PGlite.create(await desktopDatabaseDirectory(dataDir), { loadDataDir });
   // PGlite has one database session. Give each replacement pg client a fresh adapter.
   class DesktopClient extends pg.Client {
     constructor() { super(createPgConfig(database)); }
@@ -23,7 +23,17 @@ export async function openDesktopDatabase(dataDir: string) {
   try {
     await database.exec('SET statement_timeout = 15000');
     const pool = await initialize(new pg.Pool({ Client: DesktopClient, max: 1, idleTimeoutMillis: 0 }));
-    return { pool, async close() { try { await pool.end(); } finally { await database.close(); } } };
+    return {
+      pool,
+      async dump() {
+        const client = await pool.connect();
+        try {
+          await client.query('CHECKPOINT');
+          return await database.dumpDataDir('none');
+        } finally { client.release(); }
+      },
+      async close() { try { await pool.end(); } finally { await database.close(); } },
+    };
   } catch (error) {
     await database.close();
     throw error;

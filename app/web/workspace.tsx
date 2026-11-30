@@ -6,8 +6,10 @@ import { maxAgentReferences, projectUsesVersions } from '../shared/contracts.ts'
 import { formatForFilename, imageMimes, matchesSemanticKind, mediaAccept, mediaKind, mimeNames, semanticAssetMetadata } from '../shared/media.ts';
 import { whiteboardMime } from '../shared/whiteboard.ts';
 import { maxProjectPath, validProjectNamePart } from '../shared/project-paths.ts';
+import { projectHtmlPath } from './studio-playtest.ts';
 import type { SemanticKind } from '../shared/media.ts';
 import { api, apiList, describeError, fileSize, json, operationId, revalidatingApi } from './api.ts';
+import { readBrowserPreference, writeBrowserPreference } from './browser-preferences.ts';
 import { RenderErrorBoundary } from './render-error-boundary.tsx';
 import { AgentPanel, useAgentRuntime } from './agent-panel.tsx';
 import { useAgentBrowser } from './agent-browser.ts';
@@ -42,7 +44,7 @@ import { Brand } from './brand.tsx';
 import { AssetBrowser, AssetDirectory, assetState, assetStateLabel, blankFilters, hasAssetFilters, matchesAsset, useColorFilter } from './asset-browser.tsx';
 import { ProjectTagsDialog } from './project-tags-dialog.tsx';
 import type { AssetFilters, AssetLayout, AssetScope, AssetSelectionMode } from './asset-browser.tsx';
-import { assetDropReferences, hasAssetDrag } from './asset-drop.ts';
+import { assetDropReferences, hasAssetDrag, readDroppedAssets, type DroppedAssets } from './asset-drop.ts';
 import { AssetContextMenu } from './asset-context-menu.tsx';
 import { assetLibraryPath, LibraryEntryDialog } from './library-entry-dialog.tsx';
 import type { LibraryEntryAction, LibraryEntryTarget } from './library-entry-dialog.tsx';
@@ -58,15 +60,22 @@ import { desktop } from './desktop.ts';
 import { AccountMenu } from './account-menu.tsx';
 import { UpdateButton } from './update-button.tsx';
 import { embeddedTerminals } from './remote-terminal.ts';
+import { studioTerminal } from './studio-terminal.ts';
+import { copyStudioAssets, readStudioAssets, type ClipboardAsset } from './studio-clipboard.ts';
+import { saveStudioLocalFile, studioLocalFolders, supportsStudioLocalFolders } from './studio-local-folders.ts';
 import type { BrowserState, BrowserTarget, TerminalLocation, Theme, ThemePreference } from './desktop.ts';
 
 const TerminalPane = lazy(() => import('./terminal-pane.tsx').then(module => ({ default: module.TerminalPane })));
 const WhiteboardPane = lazy(() => import('./whiteboard-pane.tsx').then(module => ({ default: module.WhiteboardPane })));
-const terminalBridge = desktop?.terminal ?? embeddedTerminals;
 
 interface Props {
   active?: boolean;
+  competition?: boolean;
+  layoutRevision?: string;
   templatePreview?: string;
+  defaultTemplatePreview?: string;
+  templatePreviewOrientation?: 'portrait' | 'landscape';
+  templateAssets?: boolean;
   onTemplateOpened?(): void;
   project: Project;
   projects: Project[];
@@ -86,7 +95,7 @@ interface Props {
   openGuide?(): void;
   settings?: () => void;
   openPlugins?: () => void;
-  appSettings(): void;
+  appSettings?(): void;
   home?: ReactNode;
   settingsPanel?: ReactNode;
   showHome(): void;
@@ -128,7 +137,7 @@ const defaultSemanticAccuracy = 45;
 
 function loadFavorites(key: string): string[] {
   try {
-    const values: unknown = JSON.parse(localStorage.getItem(key) || '[]');
+    const values: unknown = JSON.parse(readBrowserPreference(key) || '[]');
     return Array.isArray(values) ? values.filter((item): item is string => typeof item === 'string') : [];
   } catch { return []; }
 }
@@ -167,18 +176,19 @@ function AssetPreviewSteps({ assets, index, disabled, open }: {
 
 export const embeddedProject = window.parent !== window && location.hostname.endsWith('.gamesparker-ssh.invalid');
 
-export function WorkspaceRail({ picker, home, showHome, canCreate, create, manageHosts, appSettings, themePreference, onTheme, trial, openPicker }:
+export function WorkspaceRail({ picker, home, showHome, canCreate, create, manageHosts, appSettings, themePreference, onTheme, trial, openPicker, desktopPresentation }:
   Pick<Props, 'showHome' | 'canCreate' | 'create' | 'manageHosts' | 'appSettings' | 'themePreference' | 'onTheme'> & {
-    picker: Parameters<typeof ProjectRail>[0]; home?: boolean; trial?: boolean; openPicker(): void;
+    picker: Parameters<typeof ProjectRail>[0]; home?: boolean; trial?: boolean; desktopPresentation?: boolean; openPicker(): void;
   }) {
   return <aside className="utility-rail" aria-label={uiText("快捷栏")}>
       <button type="button" className="logo-button" aria-label={uiText("打开主页")} title={uiText("打开主页")}
         aria-current={home ? 'page' : undefined} onClick={showHome}>
         <Brand />
       </button>
-      <ProjectPickerPopover {...picker} create={canCreate ? create : undefined} manageHosts={manageHosts} />
-      <ProjectRail {...picker} />
-      {canCreate && <button className="plain-icon rail-create-project" title={uiText("新建工程")} aria-label={uiText("新建工程")} onClick={() => create()}><Icon name="plus" /></button>}
+      <ProjectPickerPopover {...picker} create={canCreate ? create : undefined} manageHosts={manageHosts} desktopPresentation={desktopPresentation} />
+      <ProjectRail {...picker} desktopPresentation={desktopPresentation} />
+      {(canCreate || desktopPresentation) && <button className="plain-icon rail-create-project" title={uiText("新建工程")} aria-label={uiText("新建工程")}
+        disabled={!canCreate} onClick={() => create()}><Icon name="plus" /></button>}
       <div className="rail-footer">
         <ToolPopover label="" title={uiText("切换颜色主题")} placement="above" icon={themeOptions.find(([value]) => value === themePreference)?.[1]}
           cycle={direction => {
@@ -192,19 +202,25 @@ export function WorkspaceRail({ picker, home, showHome, canCreate, create, manag
             </button>)}
           </div>}
         </ToolPopover>
-        {manageHosts && <button className="plain-icon" type="button" aria-label={uiText("主机配置")} title={uiText("主机配置")} onClick={manageHosts}><Icon name="hosts" /></button>}
-        <button className="plain-icon" type="button" aria-label={uiText("应用设置")} title={uiText("应用设置")} onClick={appSettings}><Icon name="settings" /></button>
+        {(manageHosts || desktopPresentation) && <button className="plain-icon" type="button" aria-label={uiText("主机配置")} title={uiText("主机配置")}
+          disabled={!manageHosts} onClick={manageHosts}><Icon name="hosts" /></button>}
+        {appSettings && <button className="plain-icon" type="button" aria-label={uiText("应用设置")} title={uiText("应用设置")} onClick={appSettings}><Icon name="settings" /></button>}
       </div>
       {desktop?.update && !trial && <UpdateButton bridge={desktop.update} />}
-      {desktop?.account && !trial ? <AccountMenu bridge={desktop.account} update={desktop.update} /> : <button className="account-avatar" type="button" aria-label={uiText("当前工程")} title={uiText("当前工程")} aria-haspopup="dialog"
+      {(desktop?.account || desktopPresentation) && !trial ? <AccountMenu bridge={desktop?.account} update={desktop?.update} /> : <button className="account-avatar" type="button" aria-label={uiText("当前工程")} title={uiText("当前工程")} aria-haspopup="dialog"
         onClick={openPicker}>{trial ? uiText("访") : <Icon name="user" />}</button>}
     </aside>;
 }
 
-export function Workspace({ active = true, project, projects, hosts, hostChecks, projectPreferences, onProjectPreferences, runner, choose, create,
+export function Workspace({ active = true, competition = false, layoutRevision, project, projects, hosts, hostChecks, projectPreferences, onProjectPreferences, runner, choose, create,
   configureProject, changeProjectIcon, deleteProject, manageHosts, openGuide, settings, openPlugins, appSettings, canCreate, connection, trial, capabilitiesRevision, followupMode,
-  theme, themePreference, onTheme, agentNotification, onAgentNotificationHandled, templatePreview, onTemplateOpened, home, settingsPanel, showHome, localHostname, clientVersion }: Props) {
+  theme, themePreference, onTheme, agentNotification, onAgentNotificationHandled, templatePreview, defaultTemplatePreview, templatePreviewOrientation, templateAssets, onTemplateOpened, home, settingsPanel, showHome, localHostname, clientVersion }: Props) {
   const screen = settingsPanel ? 'settings' : home ? 'home' : undefined;
+  const desktopPresentation = Boolean(desktop || competition);
+  const terminalBridge = desktop?.terminal ?? embeddedTerminals ?? (competition && project.location?.host.kind === 'ssh' ? studioTerminal : undefined);
+  const browserFolders = useMemo(() => competition && !project.location && supportsStudioLocalFolders()
+    ? studioLocalFolders(project.id) : undefined, [competition, project.id, project.location]);
+  const folderBridge = desktop?.versionFolders ?? browserFolders;
   const versioned = projectUsesVersions(project);
   const projectDirectory = project.location?.directory;
   const rootFolderName = projectDirectory?.split(project.location?.host.kind === 'ssh' ? '/' : /[\\/]/).filter(Boolean).at(-1)
@@ -215,7 +231,7 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
   const gallery = ready ? loaded.gallery : empty;
   const [libraryError, setLibraryError] = useState('');
   const [panes, setPanes] = useState(() => {
-    const layout = readLayout(project.id);
+    const layout = readLayout(project.id, undefined, layoutRevision);
     if (desktop) layout.width = loadWidth('split:' + project.id);
     return layout;
   });
@@ -226,26 +242,20 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
     return () => document.removeEventListener('dragend', endDrag);
   }, []);
   const browserTabs = panes.browsers;
-  const [showDeviceFrame, setShowDeviceFrame] = useState(() => {
-    try { return localStorage.getItem(deviceFrameKey) !== 'off'; } catch { return true; }
-  });
+  const [showDeviceFrame, setShowDeviceFrame] = useState(() => readBrowserPreference(deviceFrameKey) !== 'off');
   function changeDeviceFrame(show: boolean) {
     setShowDeviceFrame(show);
-    try { localStorage.setItem(deviceFrameKey, show ? 'on' : 'off'); } catch {}
+    writeBrowserPreference(deviceFrameKey, show ? 'on' : 'off');
   }
-  const [showDisplayCutout, setShowDisplayCutout] = useState(() => {
-    try { return localStorage.getItem(displayCutoutKey) !== 'off'; } catch { return true; }
-  });
+  const [showDisplayCutout, setShowDisplayCutout] = useState(() => readBrowserPreference(displayCutoutKey) !== 'off');
   function changeDisplayCutout(show: boolean) {
     setShowDisplayCutout(show);
-    try { localStorage.setItem(displayCutoutKey, show ? 'on' : 'off'); } catch {}
+    writeBrowserPreference(displayCutoutKey, show ? 'on' : 'off');
   }
-  const [showFoldCrease, setShowFoldCrease] = useState(() => {
-    try { return localStorage.getItem(foldCreaseKey) !== 'off'; } catch { return true; }
-  });
+  const [showFoldCrease, setShowFoldCrease] = useState(() => readBrowserPreference(foldCreaseKey) !== 'off');
   function changeFoldCrease(show: boolean) {
     setShowFoldCrease(show);
-    try { localStorage.setItem(foldCreaseKey, show ? 'on' : 'off'); } catch {}
+    writeBrowserPreference(foldCreaseKey, show ? 'on' : 'off');
   }
   const boardEditors = useRef(new Map<string, { flush(): Promise<void> }>());
   const [whiteboardsWithTemplates, setWhiteboardsWithTemplates] = useState<Set<string>>(() => new Set());
@@ -257,12 +267,12 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
       for (const id of active.keys()) void terminalBridge?.close(id).catch(() => {});
       active.clear();
     };
-  }, []);
+  }, [terminalBridge]);
   useEffect(() => {
     const saved = panes.terminals.reduce((layout, tab) => closeTerminalTab(layout, tab.id), panes);
     const closedFixed = fixedTabs.filter(id => !saved.left.ids.includes(id) && !saved.right.ids.includes(id));
-    try { localStorage.setItem(layoutKey(project.id), JSON.stringify({ ...saved, closedFixed })); } catch {}
-  }, [project.id, panes]);
+    writeBrowserPreference(layoutKey(project.id), JSON.stringify({ ...saved, closedFixed, revision: layoutRevision }));
+  }, [layoutRevision, project.id, panes]);
   const activate = useCallback((id: string) => setPanes(current => selectTab(current, id)), []);
   const focusSide = (side: Side) => setPanes(current => current.focus === side ? current : { ...current, focus: side });
   const agent = useAgentSessions(project.id);
@@ -278,7 +288,7 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
   const [query, setQuery] = useState('');
   const [semantic, setSemantic] = useState(false);
   const [semanticAccuracy, setSemanticAccuracy] = useState(() => {
-    const saved = Number(localStorage.getItem(semanticAccuracyKey) ?? defaultSemanticAccuracy);
+    const saved = Number(readBrowserPreference(semanticAccuracyKey) ?? defaultSemanticAccuracy);
     return Number.isFinite(saved) ? Math.min(100, Math.max(0, Math.round(saved))) : defaultSemanticAccuracy;
   });
   const [searchImage, setSearchImage] = useState<SearchImage>();
@@ -301,7 +311,7 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
   const favoriteIds = useMemo(() => new Set(favorites), [favorites]);
   const [favoriteFolders, setFavoriteFolders] = useState(() => [...new Set(loadFavorites(folderFavoritesKey).filter(Boolean))]);
   useEffect(() => {
-    try { localStorage.setItem(folderFavoritesKey, JSON.stringify(favoriteFolders)); } catch {}
+    writeBrowserPreference(folderFavoritesKey, JSON.stringify(favoriteFolders));
   }, [folderFavoritesKey, favoriteFolders]);
   const [selections, setSelections] = useState<Reference[]>([]);
   const picked = selections.length === 1 ? selections[0] : undefined;
@@ -336,7 +346,7 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
   const [pendingTags, setPendingTags] = useState<Set<string>>(() => new Set());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const shortcuts = useDirectoryShortcuts(project.id, gallery.assets, setError);
+  const shortcuts = useDirectoryShortcuts(project.id, gallery.assets, setError, competition ? document => addBrowser({ kind: 'document', document }) : undefined);
   const [notice, updateNotice] = useState<{ text:string }>();
   const setNotice = useCallback((text: string) => updateNotice(text ? {text} : undefined), []);
   useEffect(() => {
@@ -391,7 +401,7 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
   useEffect(() => { if (versionsVisible) setOpenedVersions(true); }, [versionsVisible]);
   const railWidth = viewportWidth <= 760 ? 44 : 48;
   const maxLeft = Math.max(240, viewportWidth - railWidth - 260);
-  const defaultLeftWidth = desktop ? Math.min(480, Math.round((viewportWidth - railWidth) * 480 / 1392))
+  const defaultLeftWidth = desktopPresentation ? Math.min(480, Math.round((viewportWidth - railWidth) * 480 / 1392))
     : viewportWidth >= 1750 ? 360 : viewportWidth < 1440 ? 300 : 320;
   const leftWidth = fitWidth(panes.width || defaultLeftWidth, 240, maxLeft);
   const assetWidth = singlePane ? viewportWidth - railWidth : assetSide === 'left' ? leftWidth : viewportWidth - railWidth - leftWidth;
@@ -413,11 +423,11 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
   const preferredDetail = fitWidth(detailWidth || (wide ? 240 : 224), detailMinimum, 520);
   const directoryMinimum = assetWidth <= 550 ? Math.min(140, Math.max(44, directoryBudget)) : 180;
   const maxDirectory = fitWidth(directoryBudget - (detailsDocked ? preferredDetail : 0), directoryMinimum, 360);
-  const directorySize = fitWidth(directoryWidth || (desktop ? 180 : wide ? 200 : viewportWidth < 1440 ? 180 : 188), directoryMinimum, maxDirectory);
+  const directorySize = fitWidth(directoryWidth || (desktopPresentation ? 180 : wide ? 200 : viewportWidth < 1440 ? 180 : 188), directoryMinimum, maxDirectory);
   const maxDetail = fitWidth(panelBudget - (directoryVisible ? directorySize : isLibrary ? directoryRailWidth : 0), detailMinimum, 520);
   const detailSize = fitWidth(preferredDetail, detailMinimum, maxDetail);
   const prefix = `/projects/${project.id}`;
-  const readOnly = !online || Boolean(trial && trial.state !== 'active');
+  const readOnly = (!online || Boolean(trial && trial.state !== 'active') || (competition && project.role !== 'owner'));
   const agentRuntime = useAgentRuntime(project, readOnly, Boolean(trial), capabilitiesRevision + connection.revision);
   const executionHost = findProjectHost(hosts, project.location?.host.kind === 'ssh' && !trial ? projectHostId(project.location.host) : 'service');
   const executionHostname = agentRuntime.onDesktop ? localHostname
@@ -454,7 +464,7 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
   } : undefined;
   const canWriteProject = project.role === 'owner' && (!trial || trial.state === 'active');
   const editable = canWriteProject && online;
-  const repositoryStatus=useRepositoryStatus(project,gallery.assets,active && editable && !screen && (versionsVisible || assetVisible || !!versionFolderDialog));
+  const repositoryStatus=useRepositoryStatus(project,gallery.assets,active && editable && !screen && (versionsVisible || assetVisible || !!versionFolderDialog), competition);
   useLayoutEffect(() => {
     const dialog = workspaceDialog.current;
     if (!projectPickerOpen || !dialog || dialog.open) return;
@@ -663,28 +673,40 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
   const addAgentBrowser = useCallback((id: string) => {
     setPanes(current => addBrowserTab(current, { id, agent: true }, sideOf(current, 'agent') === 'left' ? 'right' : 'left'));
   }, []);
-  const agentBrowserEnabled = Boolean(desktop?.browser?.control) && !readOnly;
+  const agentBrowserEnabled = Boolean(desktop?.browser?.control || competition) && !readOnly;
   const browserAgent = useAgentBrowser(project.id, agentBrowserEnabled, addAgentBrowser, revealBrowser);
   const addBrowser = useCallback((initial?: BrowserTarget, side?: Side, sourceId?: string, initialViewport?: BrowserViewport) => {
     const id = operationId();
     setPanes(current => addBrowserTab(current, { id, initial, initialViewport }, side ?? sideOf(current, sourceId ?? 'assets')));
   }, []);
-  const openBrowser = useCallback((document?: BrowserDocument, initialViewport?: BrowserViewport) => {
+  const openBrowser = useCallback((document?: BrowserDocument, initialViewport?: BrowserViewport, matchViewport = false) => {
     const existing = document && browserTabs.find(tab => {
       const target = tab.target ?? tab.initial;
-      return target?.kind === 'document' && target.document.previewUrl === document.previewUrl;
+      return target?.kind === 'document' && target.document.previewUrl === document.previewUrl && (!matchViewport ||
+        (initialViewport?.name === tab.initialViewport?.name && initialViewport?.rotated === tab.initialViewport?.rotated));
     });
     if (existing) revealBrowser(existing.id);
     else addBrowser(document && { kind: 'document', document }, undefined, undefined, initialViewport);
   }, [browserTabs, addBrowser, revealBrowser]);
+  const defaultPreviewOpened = useRef(false);
   useEffect(() => {
-    if (!templatePreview || !ready || !active || screen) return;
+    const requested = templatePreview ?? (defaultPreviewOpened.current ? undefined : defaultTemplatePreview);
+    if (!requested || !ready || !active || screen) return;
     const entry = gallery.assets.find(item => !item.folder && item.latest.filename === 'index.html' && item.latest.mime === 'text/html');
     if (!entry) return;
+    defaultPreviewOpened.current = true;
+    const viewport = templatePreviewViewport(requested, templatePreviewOrientation);
     openBrowser({ filename: entry.latest.filename,
-      previewUrl: `/api${prefix}/assets/${entry.id}/versions/${entry.latest.id}/html-preview` }, templatePreviewViewport(templatePreview));
+      previewUrl: `/api${prefix}/assets/${entry.id}/versions/${entry.latest.id}/html-preview` },
+      viewport, Boolean(templatePreviewOrientation || (!templatePreview && viewport)));
+    if (templatePreview) onTemplateOpened?.();
+  }, [templatePreview, defaultTemplatePreview, templatePreviewOrientation, ready, active, screen, gallery.assets, prefix, openBrowser, onTemplateOpened]);
+  useEffect(() => {
+    if (!templateAssets || !active || screen) return;
+    defaultPreviewOpened.current = true;
+    activate('assets');
     onTemplateOpened?.();
-  }, [templatePreview, ready, active, screen, gallery.assets, prefix, openBrowser, onTemplateOpened]);
+  }, [templateAssets, active, screen, activate, onTemplateOpened]);
   const latestBrowserDocument = useCallback(async (document: BrowserDocument) => {
     const preview = /^\/api\/projects\/([\da-f-]+)\/assets\/([\da-f-]+)\/versions\/[\da-f-]+\/html-preview$/i.exec(document.previewUrl);
     if (!preview || preview[1] !== project.id) return;
@@ -694,8 +716,20 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
     if (!asset) throw new Error('这份素材已不在当前资产库中。');
     const latest = asset.latest;
     if (latest.mime !== 'text/html') throw new Error('这份素材的最新版本不是 HTML 文件。');
-    return { filename: latest.filename, previewUrl: `/api${prefix}/assets/${asset.id}/versions/${latest.id}/html-preview` };
+    return { ...document, filename: latest.filename, previewUrl: `/api${prefix}/assets/${asset.id}/versions/${latest.id}/html-preview` };
   }, [online, prefix, project.id, readGallery]);
+  function findBrowserDocument(input: string, current?: BrowserDocument, fromPage = false): BrowserDocument | undefined {
+    const sourceId = current?.previewUrl.match(/\/assets\/([\da-f-]+)\/versions\//i)?.[1];
+    const source = sourceId && gallery.assets.find(item => item.id === sourceId);
+    function lookup(relative: ReturnType<typeof projectHtmlPath>): BrowserDocument | undefined {
+      if (!relative) return;
+      const found = gallery.assets.find(({ folder, latest }) => latest.mime === 'text/html'
+        && (folder ? folder + '/' + latest.filename : latest.filename) === relative.path);
+      if (found) return { filename: found.latest.filename, previewUrl: `/api${prefix}/assets/${found.id}/versions/${found.latest.id}/html-preview`,
+        locationSuffix: relative.suffix || undefined };
+    }
+    return lookup(projectHtmlPath(input, source ? source.folder : '')) ?? (fromPage ? undefined : lookup(projectHtmlPath(input, '')));
+  }
   const openBrowserLink = useCallback((url: string, sourceId: string) => addBrowser({ kind: 'url', url }, undefined, sourceId), [addBrowser]);
   const updateBrowser = useCallback((id: string, state: BrowserState) => {
     setPanes(current => ({ ...current, browsers: current.browsers.map(tab => tab.id === id ? { ...tab, target: state.target, title: state.title } : tab) }));
@@ -889,6 +923,13 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
     } catch (cause) { setError(describeError(cause)); }
   }
 
+  function saveToBrowserFolder(folder: string, item: Version) {
+    if (!browserFolders || busy) return;
+    void perform(async () => {
+      if (await saveStudioLocalFile(project.id, folder, item)) setNotice(uiText('已将 {0} 保存到本机。', item.filename));
+    });
+  }
+
   async function openInPhotoshop(filePath: string) {
     const open = desktop?.openInPhotoshop;
     if (!open || busy) return;
@@ -956,23 +997,39 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
     });
   }
 
-  async function importAssets(files: File[], updated?: Reference, destination = folder ?? '', pasted = false) {
-    if (!files.length || !editable || busy) return;
+  async function createAssetFolder(path: string) {
+    if (localLibrary) await localLibrary.createFolder(path);
+    else await api(prefix + '/folders', json('POST', { folder: path }));
+  }
+
+  async function importAssets(input: (File | ClipboardAsset)[] | Promise<DroppedAssets>, updated?: Reference, destination = folder ?? '', pasted = false) {
+    if (!editable || busy || (Array.isArray(input) && !input.length)) return;
     const selectedFolder = asset?.folder ?? folder ?? '';
     await perform(async () => {
+      const batch = await input;
+      const drop = Array.isArray(batch) ? undefined : batch;
+      const files = Array.isArray(batch) ? batch : batch.files;
       let last: Reference | undefined;
-      const failures: string[] = [];
+      const failures = drop?.unreadable.map(path => path + ' · ' + uiText('无法读取拖入的文件夹或文件。')) ?? [];
       const list = updated ? files.slice(0, 1) : files;
       const usedNames = new Set(pasted ? gallery.assets.map(a=>[a.folder,a.latest.filename].join('/').toLowerCase()) : []);
-      let imported = 0, duplicates = 0;
-      for (const [position, file] of list.entries()) {
-        if (updated && !versioned && asset && formatForFilename(file.name)?.[1] !== asset.latest.mime) {
+      let imported = 0, duplicates = 0, createdFolders = 0;
+      for (const relative of drop?.emptyFolders ?? []) {
+        const path = [destination, relative].filter(Boolean).join('/');
+        if (gallery.folders.includes(path)) continue;
+        try { await createAssetFolder(path); createdFolders++; }
+        catch (cause) { failures.push(path + ' · ' + uiText(describeError(cause))); }
+      }
+      for (const [position, item] of list.entries()) {
+        const source = item instanceof File ? { file: item, folder: item.webkitRelativePath.split('/').slice(0, -1).join('/') } : item;
+        const originalName = 'file' in source ? source.file.name : source.filename;
+        if (updated && !versioned && asset && formatForFilename(originalName)?.[1] !== asset.latest.mime) {
           throw new Error('请选择与原文件格式相同的文件。');
         }
         if (list.length >= 20 && position % 20 === 0) setNotice(uiText('正在导入 {0} / {1} 项素材…', position + 1, list.length));
-        const relative = updated ? '' : file.webkitRelativePath.split('/').slice(0, -1).join('/');
+        const relative = !updated && 'file' in source ? source.folder : '';
         const targetFolder = [updated ? selectedFolder : destination, relative].filter(Boolean).join('/');
-        let filename = localLibrary && updated && asset ? asset.latest.filename : file.name;
+        let filename = localLibrary && updated && asset ? asset.latest.filename : originalName;
         if (pasted) {
           const dot = filename.lastIndexOf('.');
           const stem = dot > 0 ? filename.slice(0,dot) : filename;
@@ -985,17 +1042,25 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
         if (pasted) params.set('createOnly','1');
         if (updated) params.set('baseVersionId', updated.versionId);
         try {
-          if (boardUpgrade && formatForFilename(file.name)?.[1] === whiteboardMime) throw new Error(boardUpgrade);
+          if (boardUpgrade && formatForFilename(originalName)?.[1] === whiteboardMime) throw new Error(boardUpgrade);
+          let file: File;
+          if ('file' in source) file = source.file;
+          else {
+            const response = await fetch(source.fileUrl, { mode: 'same-origin' });
+            if (!response.ok) throw new Error(uiText('引用的素材内容已不可用。'));
+            file = new File([await response.blob()], originalName, { type: source.mime });
+          }
           const result = await saveFile(() => api<Reference & { deduplicated: boolean }>(`${updated ? `${prefix}/assets/${updated.assetId}/versions` : `${prefix}/assets`}?${params}`,
             { method: 'POST', body: file, headers: { 'Content-Type': 'application/octet-stream' } }));
           if (result.deduplicated) duplicates++; else imported++;
           last = result;
-        } catch (cause) { failures.push(`${file.name} · ${uiText(describeError(cause))}`); }
+        } catch (cause) { failures.push(`${originalName} · ${uiText(describeError(cause))}`); }
       }
       await refresh();
-      if (last) open(last, Boolean(updated));
+      if (last) open(last, Boolean(updated), updated && detailTab === 'versions' ? 'versions' : 'info');
       setNotice([imported ? uiText(versioned ? '已保存 {0} 项草稿' : '已保存 {0} 项素材', imported) : '',
-        duplicates ? uiText('复用 {0} 项已有素材', duplicates) : ''].filter(Boolean).join(' · '));
+        duplicates ? uiText('复用 {0} 项已有素材', duplicates) : '',
+        createdFolders ? uiText('已创建 {0} 个文件夹', createdFolders) : ''].filter(Boolean).join(' · '));
       if (failures.length) setError(failures.join('\n'));
     });
   }
@@ -1226,7 +1291,12 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
       const fromMenu=!!destination && destination.expires>Date.now();
       if (!editable || busy || event.defaultPrevented || (!fromMenu && !libraryTarget(event.target))) return;
       const files=Array.from(event.clipboardData?.files ?? []);
-      if (files.length) {event.preventDefault();void importAssets(files,undefined,fromMenu?destination.folder:folder??'',true);}
+      const targetFolder = fromMenu ? destination.folder : folder ?? '';
+      if (competition) {
+        event.preventDefault();
+        void pasteStudioFiles(targetFolder, files);
+      }
+      else if (files.length) {event.preventDefault();void importAssets(files,undefined,targetFolder,true);}
       else if (fromMenu) setNotice('剪贴板中没有文件。');
     }
     function shortcuts(event: KeyboardEvent) {
@@ -1251,7 +1321,7 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
         const selected=gallery.assets.filter(a=>selectedReferences.has(a.id));
         const single=selected.length===1?selected[0]:undefined;
         let run:(()=>void)|undefined;
-        if(mod && key==='c' && selected.length && (event.shiftKey || desktop?.fileClipboard || embeddedProject)) run=()=>event.shiftKey?copyPaths(selected):copyFiles(selected);
+        if(mod && key==='c' && selected.length && (event.shiftKey || desktop?.fileClipboard || embeddedProject || competition)) run=()=>event.shiftKey?copyPaths(selected):copyFiles(selected);
         if(mod && !event.shiftKey && key==='a') run=()=>selectAssets(visible,'replace');
         if(mod && !event.shiftKey && key==='i' && editable) run=()=>uploadInput.current?.click();
         if(!mod && key==='enter' && single && !(event.target instanceof Element && event.target.closest('button,a'))) run=()=>pick(single,true);
@@ -1299,7 +1369,7 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
   const favorite = useCallback((id: string) => {
     const next = favoriteIds.has(id) ? favorites.filter(item => item !== id) : [...favorites, id];
     setFavorites(next);
-    localStorage.setItem('gamesparker-favorites:' + project.id, JSON.stringify(next));
+    writeBrowserPreference('gamesparker-favorites:' + project.id, JSON.stringify(next));
   }, [favorites, project.id]);
   function favoriteFolder(path: string) {
     if (!path) return;
@@ -1428,6 +1498,10 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
     throw Error(uiText('复制原文件到系统剪贴板需要 Windows 客户端。'));
   }
   function copyFiles(items:Asset[]) {
+    if (competition) {
+      void copyStudioAssets(items.map(({ latest }) => latest)).then(() => setNotice(uiText('已复制 {0} 个文件', items.length)));
+      return;
+    }
     void clipboardCommand('copy',items.map(({projectId,latest})=>({projectId,fileUrl:latest.fileUrl,filename:latest.filename,sha256:latest.sha256,bytes:latest.bytes})))
       .then(()=>setNotice(uiText('已复制 {0} 个文件',items.length))).catch(e=>setError(describeError(e)));
   }
@@ -1435,14 +1509,24 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
     void copyText(items.map(a=>assetLibraryPath(a)).join('\n')).then(()=>setNotice('已复制资源路径')).catch(e=>setError(describeError(e)));
   }
   function menuSelection(item:Asset) { return selectedReferences.has(item.id) ? gallery.assets.filter(a=>selectedReferences.has(a.id)) : [item]; }
+  async function pasteStudioFiles(directory: string, files?: File[]) {
+    const items = await readStudioAssets(files);
+    if (items.length) await importAssets(items, undefined, directory, true);
+    else setNotice(uiText('剪贴板中没有文件。'));
+  }
   function pasteFiles(directory:string) {
+    if (competition) {
+      void pasteStudioFiles(directory);
+      return;
+    }
     pasteDestination.current={folder:directory,expires:Date.now()+2500};
     void clipboardCommand('paste').catch(e=>{pasteDestination.current=undefined;setError(describeError(e));});
   }
 
   function assetMenuItems(target: AssetMenuTarget): AssetMenuItem[] {
     const localEditNeedsUpdate = localProject && !desktop?.projectDirectories?.changeLocalEntry;
-    const cannotEdit = busy || !ready;
+    const showEditing = editable || competition;
+    const cannotEdit = busy || !ready || !editable;
     const rename: AssetMenuItem = {
       label: uiText("重命名"), hint:"F2", icon: 'edit', disabled: cannotEdit || localEditNeedsUpdate,
       title: localEditNeedsUpdate ? uiText("请更新 Windows 客户端") : undefined,
@@ -1469,12 +1553,13 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
         ...(asset.latest.mime === whiteboardMime ? [{ label: uiText("打开白板"), icon: 'whiteboard' as const,
           run: () => showWhiteboard(asset.id, asset.latest.filename) }] : []),
         { label: uiText("在项目目录中定位"), icon: 'folderLocate', run: () => locateAsset(asset) },
-        ...(!remoteProject ? [explorer] : []),
+        ...(!remoteProject ? [browserFolders ? { label: uiText('保存到本机…'), icon: 'folder' as const, disabled: busy,
+          run: () => saveToBrowserFolder(asset.folder, asset.latest) } : explorer] : []),
         { label: image ? uiText("下载原图") : uiText("下载原文件"), icon: 'download', href: asset.latest.fileUrl + '?download=1' },
-        { label:uiText('复制文件'), icon:'copy', hint:'Ctrl+C', disabled:!desktop?.fileClipboard && !embeddedProject, run:()=>copyFiles(menuSelection(asset)) },
+        { label:uiText('复制文件'), icon:'copy', hint:'Ctrl+C', disabled:!desktop?.fileClipboard && !embeddedProject && !competition, run:()=>copyFiles(menuSelection(asset)) },
         { label:uiText('复制资源路径'), icon:'folder', hint:'Ctrl+Shift+C', run:()=>copyPaths(menuSelection(asset)) },
-        ...(editable ? [
-          ...((desktop?.fileClipboard || embeddedProject) ? [{label:uiText('粘贴文件'),icon:'import' as const,hint:'Ctrl+V',disabled:cannotEdit,run:()=>pasteFiles(asset.folder)}] : []),
+        ...(showEditing ? [
+          ...((desktop?.fileClipboard || embeddedProject || competition) ? [{label:uiText('粘贴文件'),icon:'import' as const,hint:'Ctrl+V',disabled:cannotEdit,run:()=>pasteFiles(asset.folder)}] : []),
           { label: uiText("创建副本"), hint:'Ctrl+D', icon: 'copy' as const, separator: true, disabled: cannotEdit || Boolean(boardUpgrade && asset.latest.mime === whiteboardMime),
             run: () => setEntryDialog({ target, action: 'copy' }) },
           rename,
@@ -1484,28 +1569,29 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
         { label: favoriteIds.has(asset.id) ? uiText("取消收藏") : uiText("收藏"), icon: 'bookmark', separator: true, run: () => favorite(asset.id) },
         { label: shortcut ? uiText("移除快捷入口") : uiText("添加到快捷入口"), icon: 'bolt',
           run: () => { if (shortcut) void shortcuts.remove(shortcut); else shortcuts.addAssets([asset.id]); } },
-        ...(editable ? [remove] : []),
+        ...(showEditing ? [remove] : []),
       ];
     }
     const items: AssetMenuItem[] = [];
     if (!target.background) items.push({ label: uiText("打开文件夹"), icon: 'folder', run: () => changeFolder(target.folder) });
-    else if (editable) items.push({ label: uiText("导入素材"), icon: 'import', disabled: busy, run: () => uploadInput.current?.click() });
-    if (editable && (desktop?.fileClipboard || embeddedProject)) items.push({label:uiText('粘贴文件'),icon:'import',hint:'Ctrl+V',disabled:cannotEdit,run:()=>pasteFiles(target.folder)});
+    else if (showEditing) items.push({ label: uiText("导入素材"), icon: 'import', disabled: cannotEdit, run: () => uploadInput.current?.click() });
+    if (showEditing && (desktop?.fileClipboard || embeddedProject || competition)) items.push({label:uiText('粘贴文件'),icon:'import',hint:'Ctrl+V',disabled:cannotEdit,run:()=>pasteFiles(target.folder)});
     if (target.disclosure) items.push({
       label: target.disclosure.expanded ? uiText("折叠子文件夹") : uiText("展开子文件夹"),
       icon: 'down', run: target.disclosure.toggle,
     });
     if (!remoteProject) items.push(explorer);
-    if (target.addFolder) items.push({ label: uiText("新建子文件夹"), icon: 'plus', separator: items.length > 0, run: target.addFolder });
-    if (editable) items.push({ label: uiText("新建白板"), icon: 'whiteboard', separator: !target.addFolder && items.length > 0,
+    if (target.addFolder || competition) items.push({ label: uiText("新建子文件夹"), icon: 'plus', separator: items.length > 0,
+      disabled: !target.addFolder, run: () => target.addFolder?.() });
+    if (showEditing) items.push({ label: uiText("新建白板"), icon: 'whiteboard', separator: !competition && !target.addFolder && items.length > 0,
       disabled: cannotEdit, run: () => void createWhiteboard(target.folder) });
-    if (editable) items.push({ label: uiText('从素材模板新建白板'), icon: 'layers', disabled: cannotEdit, run: () => void createWhiteboard(target.folder, true) });
-    if (editable && target.folder && !target.background) items.push(rename);
+    if (showEditing) items.push({ label: uiText('从素材模板新建白板'), icon: 'layers', disabled: cannotEdit, run: () => void createWhiteboard(target.folder, true) });
+    if (showEditing && target.folder && !target.background) items.push(rename);
     if (target.folder && !target.background) items.push({
       label: favoriteFolders.includes(target.folder) ? uiText("取消收藏文件夹") : uiText("收藏文件夹"), icon: 'star', separator: true,
       run: () => favoriteFolder(target.folder),
     });
-    if (editable && target.folder && !target.background) items.push(remove);
+    if (showEditing && target.folder && !target.background) items.push(remove);
     return items;
   }
   function quickTag(id: string) {
@@ -1603,18 +1689,18 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
     setDraggingTab(false);
     setPanes(current => splitTab(current, id, side));
   }
-  return <div className={shellClasses} data-screen={screen} data-tab-dragging={draggingTab || undefined} onFocusCapture={event => focusContent(event.target)}
+  return <div className={shellClasses} data-screen={screen} data-competition={competition || undefined} data-tab-dragging={draggingTab || undefined} onFocusCapture={event => focusContent(event.target)}
     onPointerDownCapture={event => focusContent(event.target)} style={{
     '--left-pane': leftWidth + 'px', '--directory-width': directorySize + 'px', '--detail-panel': detailSize + 'px',
     '--directory-rail-width': directoryRailWidth + 'px',
   } as CSSProperties}>
     {!embeddedProject && <WorkspaceRail picker={picker} home={screen === 'home'} showHome={showHome} canCreate={canCreate}
       create={create} manageHosts={manageHosts} appSettings={appSettings} themePreference={themePreference}
-      onTheme={onTheme} trial={Boolean(trial)} openPicker={() => setProjectPickerOpen(true)} />}
+      onTheme={onTheme} trial={Boolean(trial)} desktopPresentation={competition} openPicker={() => setProjectPickerOpen(true)} />}
 
     {home}
     {settingsPanel}
-    {sides.map(side => panes[side].ids.length > 0 && <WorkspaceTabs key={side} layout={panes} side={side} compact={compact} online={online}
+    {sides.map(side => panes[side].ids.length > 0 && <WorkspaceTabs key={side} layout={panes} side={side} compact={compact} online={online} desktopPresentation={competition}
       focus={focusSide} select={activate} move={moveWorkspaceTab} split={split ? undefined : splitWorkspaceTab}
       dragging={draggingTab} onDragTab={() => setDraggingTab(true)}
       create={dest => addBrowser(undefined, dest)} close={ids => void closeWorkspaceTabs(ids)}
@@ -1624,7 +1710,7 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
       commit={width => { if (desktop) storeWidth('split:' + project.id, width); setPanes(current => ({ ...current, width })); }} />}
     <aside id="agent-panel" className="pane-content assistant-panel" data-side={agentSide} hidden={!agentVisible} aria-label={uiText("Agent 对话")}>
       <AgentSessionTabs sessions={agent} visible={agentVisible} writable={editable} onClose={ids => void closeAgentTabs(ids)} onReload={reloadAgentTab}
-        onNew={editable ? () => agent.create((agent.active && composerAttachments.current.get(agent.active)?.selection) || { runner }) : undefined} />
+        onNew={competition && !editable ? async () => agent.openDraft() : editable ? () => agent.create((agent.active && composerAttachments.current.get(agent.active)?.selection) || { runner }) : undefined} />
       {agent.history && <AgentHistory sessions={agent} writable={editable} />}
       {!agent.history && !agent.tabs.length && <div className="empty-note">
         {agent.loading ? <span role="status">{uiText("正在读取会话…")}</span> : <><p role="alert" className="error">{uiText(agent.error)}</p>
@@ -1644,7 +1730,7 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
             openParent={() => parent ? agent.openSubagent(id, parent.id) : agent.openTab(id)}
             waiting={detail?.waiting ?? []} openAgent={childId => agent.openSubagent(id, childId)} />;
         }
-        return <AgentPanel key={session.id} sessionId={session.id} runtime={agentRuntime} hostname={executionHostname}
+        return <AgentPanel key={session.id} sessionId={session.id} runtime={agentRuntime} hostname={executionHostname} theme={theme}
         conversation={agent.conversations.find(item => item.id === session.conversationId)}
         notificationRun={notificationRun?.conversationId === session.conversationId ? notificationRun : undefined}
         createConversation={selection => agent.create(selection, session.id)}
@@ -1662,7 +1748,7 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
           else composerAttachments.current.delete(session.id);
         }}
         selectedSession={agent.active === session.id}
-        hidden={!agentVisible || agent.history || agent.active !== session.id} readOnly={readOnly} trial={Boolean(trial)} showCodexQuota={Boolean(settings)}
+        hidden={!agentVisible || agent.history || agent.active !== session.id} readOnly={readOnly} desktopPresentation={competition && !canWriteProject} trial={Boolean(trial)} showCodexQuota={Boolean(settings)}
         onRemove={id => agent.updateTabs(tab => tab.id === session.id
           ? { ...tab, references: tab.references.filter(item => item.versionId !== id) } : tab)}
         onReferencesSent={versionIds => {
@@ -1685,8 +1771,8 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
       })}
     </aside>
     <section className="pane-content pane-version" data-side={sideOf(panes, 'versions')} aria-label={uiText("版本管理")} hidden={!versionsVisible}>
-      {(versionsVisible || openedVersions) && online && <VersionManagement key={project.id} project={project} editable={editable}
-        configure={configureProject && !project.tutorial && project.location ? () => configureProject(project, !project.location?.svnUrl) : undefined}
+      {(versionsVisible || openedVersions) && online && <VersionManagement key={project.id} project={project} editable={editable} desktopPresentation={competition} hosted={competition}
+        configure={configureProject && !project.tutorial && (project.location || competition) ? () => configureProject(project, !project.location?.svnUrl) : undefined}
         visible={versionsVisible && !screen} status={repositoryStatus} locate={path => {
           const item = gallery.assets.find(a=>[a.folder,a.latest.filename].filter(Boolean).join('/')===path);
           if (item) locateAsset(item);
@@ -1701,7 +1787,9 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
     </section>
     {browserTabs.map(tab => <section key={tab.id} className="pane-content" data-side={sideOf(panes, tab.id)}
       hidden={!visibleTab(tab.id)} aria-label={uiText("浏览器页")}>
-      <AnnotatedHtmlBrowser projectId={project.id} attachNote={note => attachNote(note)} tab={tab} visible={!screen && visibleTab(tab.id)} focused={!screen && panes[panes.focus].active === tab.id}
+      <AnnotatedHtmlBrowser projectId={project.id} attachNote={note => attachNote(note)} loadAnnotations={!readOnly} desktopPresentation={competition} tab={tab} visible={!screen && visibleTab(tab.id)} focused={!screen && panes[panes.focus].active === tab.id}
+        localProjectId={competition ? project.id : undefined}
+        findProjectDocument={competition ? findBrowserDocument : undefined}
         showDeviceFrame={showDeviceFrame} onDeviceFrameChange={changeDeviceFrame}
         showDisplayCutout={showDisplayCutout} onDisplayCutoutChange={changeDisplayCutout}
         showFoldCrease={showFoldCrease} onFoldCreaseChange={changeFoldCrease}
@@ -1714,12 +1802,13 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
       return <section key={tab.id} className="pane-content" data-side={sideOf(panes, tab.id)} hidden={!visibleTab(tab.id)} aria-label={tab.title}>
         {board && <div className="whiteboard-host" hidden={!ready}>
           <Suspense fallback={<p className="empty-note" role="status">{uiText("正在打开白板…")}</p>}>
-            <WhiteboardPane key={board.id} asset={board} assets={assets} editable={canWriteProject && !boardUpgrade}
+            <WhiteboardPane key={board.id} asset={board} assets={assets} editable={editable && !boardUpgrade} desktopPresentation={competition && !canWriteProject}
               readOnlyMessage={canWriteProject ? boardUpgrade : undefined}
               ref={handle => { if (handle) boardEditors.current.set(tab.id, handle); else boardEditors.current.delete(tab.id); }}
               save={(source, base, operation) => saveWhiteboard(board, source, base, operation)} locateAsset={locateAsset} openAsset={open}
               startWithTemplates={whiteboardsWithTemplates.has(tab.id)} saveMedia={saveBoardMedia} settings={manageHosts}
-              generationPath={!trial ? `/hosts/${encodeURIComponent(project.location?.host.kind === 'ssh' ? projectHostId(project.location.host) : 'service')}/agent-settings/board-jobs` : undefined}
+              generationPath={canWriteProject && !trial ? competition ? `${prefix}/agent-settings/board-jobs`
+                : `/hosts/${encodeURIComponent(project.location?.host.kind === 'ssh' ? projectHostId(project.location.host) : 'service')}/agent-settings/board-jobs` : undefined}
               textGenerationPath={agentRuntime.onDesktop ? '/hosts/local/agent-settings/board-jobs' : undefined}
               generationRevision={capabilitiesRevision + connection.revision}
               sendToAgent={sendWhiteboardSelection} onAgentSelection={boardForAgent === tab.id ? receiveWhiteboardSelection : undefined} />
@@ -1753,13 +1842,12 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
       </header>
       <AssetDirectory gallery={gallery} rootName={rootFolderName} favorites={favoriteAssets.length} favoriteFolders={availableFavoriteFolders} recent={Math.min(recentAssetLimit, gallery.assets.length)}
         shortcuts={shortcuts} selectedAssetIds={selections.map(ref => ref.assetId)} openAssetShortcut={asset => pick(asset, true)}
-        scope={scope} folder={folder} reveal={directoryReveal} enabled={editable} busy={busy} compact={!directoryVisible}
+        scope={scope} folder={folder} reveal={directoryReveal} enabled={editable} desktopPresentation={competition} busy={busy} compact={!directoryVisible}
         onScope={changeScope} onFolder={changeFolder} onFolderDrop={canMoveAssets ? dropAssetsInFolder : undefined} onContext={showAssetMenu}
         onOpenFavoriteFolder={openFavoriteFolder} onToggleFavoriteFolder={favoriteFolder} onShowFavoriteFolders={expandDirectory}
         onImport={() => uploadInput.current?.click()} onImportFolder={() => folderInput.current?.click()}
-        onVersionFolders={!project.location && desktop?.versionFolders && editable ? () => setVersionFolderDialog({ folder }) : undefined}
-        onFolderAdd={async path => { if (localLibrary) await localLibrary.createFolder(path);
-          else await api(prefix + '/folders', json('POST', { folder: path })); await refresh(); }} />
+        onVersionFolders={!project.location && folderBridge && editable ? () => setVersionFolderDialog({ folder }) : undefined}
+        onFolderAdd={async path => { await createAssetFolder(path); await refresh(); }} />
       {directoryVisible && <PanelResize side="directory" size={directorySize} min={directoryMinimum} max={maxDirectory}
         commit={width => { setDirectoryWidth(width); storeWidth('directory', width); }} collapse={collapseDirectory} />}
     </aside>
@@ -1769,10 +1857,11 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
       if (hasAssetDrag(event.dataTransfer)) event.dataTransfer.dropEffect = 'none';
     }}
       onDrop={event => {
-        if (!event.dataTransfer.files.length) return;
+        if (!event.dataTransfer.types.includes('Files')) return;
         event.preventDefault();
+        if (!editable || busy) return;
         try {
-          if (!assetDropReferences(event.dataTransfer)) void importAssets(Array.from(event.dataTransfer.files));
+          if (!assetDropReferences(event.dataTransfer)) void importAssets(readDroppedAssets(event.dataTransfer));
         } catch (cause) { setError(describeError(cause)); }
       }}>
     {isLibrary && notice && <p className="main-alert library-toast" role="status">{uiText(notice.text)} <button aria-label={uiText("关闭提示")} onClick={() => setNotice('')}>×</button></p>}
@@ -1794,7 +1883,7 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
               <strong>{uiText("无法打开素材预览")}</strong>
               <button type="button" onClick={retry}><Icon name="refresh" />{uiText("重试")}</button>
             </div>}>
-          {isImage ? <Preview annotationActions={annotationActions}
+          {isImage ? <Preview annotationActions={annotationActions} desktopPresentation={competition}
             imageTools={{ canSave: editable && ready, save: saveProcessedImage, overwrite: version.id === asset.latest.id ? overwriteProcessedImage : undefined }}
             asset={asset} version={version} versions={versions} comments={comments} highlighted={highlight} highlight={setHighlight} locate={locate}
             region={readOnly ? null : region} readOnly={readOnly} busy={busy} comparing={versioned ? compare : null} onExitCompare={id => {
@@ -1804,9 +1893,9 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
             onRestoreVersion={versioned && editable ? restoreVersion : undefined} onRegion={next => { setRegion(next); setTab('comments'); showDetails(); }} />
             : version.mime === whiteboardMime ? <div className="whiteboard-host">
               <Suspense fallback={<p className="empty-note" role="status">{uiText("正在打开白板…")}</p>}>
-                <WhiteboardPane key={version.id} asset={{ ...asset, latest: version }} assets={gallery.assets} editable={false} locateAsset={locateAsset} openAsset={open} />
+                <WhiteboardPane key={version.id} asset={{ ...asset, latest: version }} assets={gallery.assets} editable={false} desktopPresentation={competition} locateAsset={locateAsset} openAsset={open} />
               </Suspense>
-            </div> : <MediaPreview annotationActions={annotationActions} key={version.id} version={version} versioned={versioned} theme={theme} comparing={versioned ? compare : null} versions={versions} onCompare={setCompare} onExit={() => setCompare(null)}
+            </div> : <MediaPreview annotationActions={annotationActions} desktopPresentation={competition} key={version.id} version={version} versioned={versioned} theme={theme} comparing={versioned ? compare : null} versions={versions} onCompare={setCompare} onExit={() => setCompare(null)}
               inspector={previewInspector} toolsVisible={previewToolsVisible} showTools={showPreviewTools}
               markdownDrafts={markdownDrafts.current}
               saveMarkdown={editable && version.id === asset.latest.id ? source => saveEditedVersion(new Blob([source]), version.filename) : undefined}
@@ -1821,7 +1910,7 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
         </div>
       </> : asset ? <p className="empty-note" role="status">{uiText("正在加载素材…")}</p>
         : <div className="host-empty" role="status"><strong>{uiText("工程目录中已找不到此素材")}</strong><button onClick={closePreview}>{uiText("返回资产库")}</button></div>
-      : <AssetBrowser fileMarks={repositoryStatus.marks} cloudMarks={versioned && !project.location} versioned={versioned} scope={scope} folder={folder} folders={childFolders} selection={selectedReferences} location={assetLocation}
+      : <AssetBrowser desktopPresentation={competition} fileMarks={repositoryStatus.marks} cloudMarks={versioned && !project.location} versioned={versioned} scope={scope} folder={folder} folders={childFolders} selection={selectedReferences} location={assetLocation}
         includeSubfolders={includeSubfolders} onIncludeSubfolders={searching ? undefined : next => {
           setIncludeSubfolders(next);
           previousScroll.current = 0;
@@ -1837,9 +1926,9 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
         searchControls={<SearchControls inputRef={searchInput} value={query} semantic={semantic} image={searchImage} accuracy={semanticAccuracy}
           onAccuracy={accuracy => {
             setSemanticAccuracy(accuracy);
-            localStorage.setItem(semanticAccuracyKey, String(accuracy));
+            writeBrowserPreference(semanticAccuracyKey, String(accuracy));
           }}
-          onToggle={toggleSearchMode} onImage={changeSearchImage} onValue={changeSearchText} onClear={clearSearchText} />}
+          desktopPresentation={competition} onToggle={readOnly && competition ? undefined : toggleSearchMode} onImage={changeSearchImage} onValue={changeSearchText} onClear={clearSearchText} />}
         searchCriteria={semanticSearch.active && semanticInput ? <SemanticSearchCriteria text={semanticInput.text} image={semanticInput.image}
           onClearText={clearSearchText} onClearImage={() => changeSearchImage(undefined)} /> : undefined}
         searchFeedback={semanticSearch.active && <SemanticSearchFeedback search={semanticSearch} count={visible.length} matchingColor={palettePending}
@@ -1862,12 +1951,19 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
         <strong>{uiText("资源详情")}</strong>
         {assetVisible && asset && version && <ToolPopover label="" title={uiText("资源操作")} icon="dots">{close => <>
           <a href={version.fileUrl + '?download=1'}><Icon name={isImage ? 'image' : 'document'} />{isImage ? uiText("下载原图") : uiText("下载原文件")}</a>
-          {!remoteProject && desktop?.openInExplorer && <button disabled={busy} onClick={() => { close(); void openInExplorer(asset.folder, version); }}>
-            <Icon name="folder" />{uiText("在资源管理器中打开")}</button>}
-          {imageMimes.includes(version.mime) && desktop?.openInPhotoshop && <button disabled={busy} onClick={() => { close(); void openInPhotoshop(version.fileUrl); }}>
+          {!remoteProject && (desktop?.openInExplorer || competition) && <button disabled={busy || !desktop?.openInExplorer && !browserFolders} onClick={() => {
+            close();
+            if (browserFolders) saveToBrowserFolder(asset.folder, version);
+            else void openInExplorer(asset.folder, version);
+          }}><Icon name="folder" />{uiText(browserFolders ? '保存到本机…' : '在资源管理器中打开')}</button>}
+          {imageMimes.includes(version.mime) && (desktop?.openInPhotoshop || competition) && <button disabled={busy || !desktop?.openInPhotoshop} onClick={() => { close(); void openInPhotoshop(version.fileUrl); }}>
             <Icon name="image" />{uiText("用 Photoshop 打开")}</button>}
-          {desktop && <button onClick={() => { close(); void chooseSaveDirectory(); }}><Icon name="folder" />{uiText("选择本机保存目录")}</button>}
-          {editable && <button onClick={() => { close(); versionInput.current?.click(); }}><Icon name="upload" />{versioned ? uiText("导入更新草稿") : uiText("替换文件…")}</button>}
+          {(desktop || competition) && <button disabled={!desktop && (!browserFolders || !editable)} onClick={() => {
+            close();
+            if (browserFolders && !desktop) setVersionFolderDialog({ folder: asset.folder, connect: true });
+            else void chooseSaveDirectory();
+          }}><Icon name="folder" />{uiText("选择本机保存目录")}</button>}
+          {(editable || competition) && <button disabled={!editable} onClick={() => { close(); versionInput.current?.click(); }}><Icon name="upload" />{versioned ? uiText("导入更新草稿") : uiText("替换文件…")}</button>}
         </>}</ToolPopover>}
         </div>
       </header>
@@ -1906,12 +2002,12 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
             </header>
             <div className="asset-tags" ref={tagRegion}>
               <strong className="detail-label">{uiText("标签")}</strong>
-              {(asset.tags.length > 0 || editable) && <div className="tag-list">
-                {(editable ? asset.tags.slice(0, -1) : asset.tags).map(tag => appliedTagChip(tag, asset.id))}
-                {editable && <div className="tag-list-tail">
+              {(asset.tags.length > 0 || editable || competition) && <div className="tag-list">
+                {(editable || competition ? asset.tags.slice(0, -1) : asset.tags).map(tag => appliedTagChip(tag, asset.id))}
+                {(editable || competition) && <div className="tag-list-tail">
                   {lastTag && appliedTagChip(lastTag, asset.id)}
                   <button ref={tagPickerButton} className="tag-add" aria-label={uiText("添加标签")} title={uiText("添加标签")}
-                    aria-expanded={tagPickerOpen} aria-controls="asset-tag-picker"
+                    disabled={!editable} aria-expanded={tagPickerOpen} aria-controls={editable ? 'asset-tag-picker' : undefined}
                     onClick={() => setTagPickerAsset(tagPickerOpen ? undefined : asset.id)}><Icon name="plus" /></button>
                 </div>}
               </div>}
@@ -1950,7 +2046,7 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
               <summary><Icon name="down" />{uiText("来源与引用")}</summary>
               <div className="detail-source-actions">
                 <a className="button outline-control" href={`${version.fileUrl}?download=1`}><Icon name="download" />{isImage ? uiText("下载原图") : uiText("下载原文件")}</a>
-                {selected && editable && <button className="outline-control" onClick={() => void attachRef(selected)}><Icon name="link" />{uiText("引用给 Agent")}</button>}
+                {selected && (editable || competition) && <button className="outline-control" disabled={!editable} onClick={() => void attachRef(selected)}><Icon name="link" />{uiText("引用给 Agent")}</button>}
               </div>
             </details>
           </>}
@@ -1964,10 +2060,10 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
                 {editable && comment.visual && <button className="plain" onClick={() => void attachNote(comment.visual!,version.filename).catch(cause => setError(describeError(cause)))}>{uiText("引用批注")}</button>}
                 {!readOnly && <button className="plain" onClick={() => void perform(async () => { await api(`${versionPath}/comments/${comment.id}`, json('PATCH', { resolved: !comment.resolved })); setComments(rows => rows.map(row => row.id === comment.id ? { ...row, resolved: !row.resolved } : row)); })}>{comment.resolved ? uiText("重新打开") : uiText("标记已解决")}</button>}</div>
             </div>)}
-            {!readOnly && <div className="comment-editor">
+            {(!readOnly || competition) && <div className="comment-editor">
               <label className="field">{region ? uiText("填写区域意见") : versioned ? uiText("新增批注 · ") + versionLabel(version) : uiText("新增批注")}<textarea aria-label={region ? uiText("区域意见") : uiText("新增批注")}
-                placeholder={uiText("写下批注…")} value={feedback} onChange={event => setFeedback(event.target.value)} maxLength={4000} /></label>
-              <button className="primary" disabled={!feedback.trim() || busy} onClick={() => void saveComment()}>{region ? uiText("保存标记与意见") : uiText("发送批注")}</button>
+                disabled={readOnly} placeholder={uiText("写下批注…")} value={feedback} onChange={event => setFeedback(event.target.value)} maxLength={4000} /></label>
+              <button className="primary" disabled={readOnly || !feedback.trim() || busy} onClick={() => void saveComment()}>{region ? uiText("保存标记与意见") : uiText("发送批注")}</button>
               {region && <button onClick={() => setRegion(null)}>{uiText("取消框选")}</button>}
             </div>}
           </>}
@@ -1987,7 +2083,7 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
           {canConfirm && <button className="primary" disabled={busy} onClick={() => void perform(async () => {
             await api(versionPath! + '/publish', json('POST', {})); await refresh(); setVersions(await apiList<Version>(assetPath! + '/versions')); setNotice('已确认提交资源库。');
           })}>{uiText("确认提交资源库")}</button>}
-          {selected && editable && <button className="outline-control detail-agent-action" onClick={() => void attachRef(selected)}><Icon name="link" />{uiText("引用给 Agent")}</button>}
+          {selected && (editable || competition) && <button className="outline-control detail-agent-action" disabled={!editable} onClick={() => void attachRef(selected)}><Icon name="link" />{uiText("引用给 Agent")}</button>}
         </footer>
       </>}
       </div>
@@ -2019,7 +2115,7 @@ export function Workspace({ active = true, project, projects, hosts, hostChecks,
       onClose={() => setAssetMenu(current => current === assetMenu ? undefined : current)} />}
     {entryDialog && <LibraryEntryDialog {...entryDialog} assets={gallery.assets} disk={localProject || remoteProject}
       submit={name => editLibraryEntry(entryDialog.action, entryDialog.target, name)} onClose={() => setEntryDialog(undefined)} />}
-    {versionFolderDialog && (project.location || desktop?.versionFolders) && <VersionFoldersDialog bridge={desktop?.versionFolders} projectId={project.id}
+    {versionFolderDialog && (project.location || folderBridge) && <VersionFoldersDialog bridge={folderBridge} browser={Boolean(browserFolders)} projectId={project.id}
       projectLocation={project.location ?? undefined} repository={repositoryStatus.repository}
       folders={gallery.folders} current={versionFolderDialog.folder} startAdding={versionFolderDialog.connect}
       close={() => setVersionFolderDialog(undefined)}

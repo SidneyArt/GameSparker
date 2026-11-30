@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { generateMedia } from '../server/media-generation.ts';
 import { AgentSettings } from '../server/agent-settings.ts';
 import { readConfig } from '../server/config.ts';
+import { StudioNetwork } from '../server/studio-network.ts';
 import { mediaPresets } from '../shared/media-services.ts';
 import type { MediaProvider, MediaUse } from '../shared/media-services.ts';
 
@@ -32,14 +33,20 @@ test('custom media can wait on the configured endpoint and read a chunked artifa
     }, 25);
   });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  assert.ok(address && typeof address === 'object');
+  const url = 'http://127.0.0.1:' + address.port + '/generate';
+  const anonymous = new StudioNetwork();
+  const trusted = new StudioNetwork([url]);
   try {
-    const address = server.address();
-    assert.ok(address && typeof address === 'object');
-    const result = await generateMedia({ id: 'custom-6de574e2-0382-4004-818f-6a421ca687bb',
-      url: 'http://127.0.0.1:' + address.port, key: '', model: 'local-video', voice: '' },
-    'video', 'example', { signal: AbortSignal.timeout(1500) });
+    const render = (endpoint: string) => generateMedia({ id: 'custom-6de574e2-0382-4004-818f-6a421ca687bb',
+      url: endpoint, key: '', model: 'local-video', voice: '' }, 'video', 'example', { signal: AbortSignal.timeout(1500) });
+    await assert.rejects(anonymous.run(() => render(url)), /公网地址/);
+    await assert.rejects(trusted.run(() => render(new URL('/different-service', url).href)), /公网地址/);
+    const result = await trusted.run(() => render(url));
     assert.deepEqual(result, { data: Buffer.from([1, 2, 3, 4]), mime: 'video/mp4' });
   } finally {
+    await Promise.all([anonymous.close(), trusted.close()]);
     await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
   }
 });
