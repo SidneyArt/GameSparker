@@ -1,8 +1,8 @@
 <div align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/branding/game-sparker-banner-v2-dark.png">
-    <source media="(prefers-color-scheme: light)" srcset="./docs/assets/branding/game-sparker-banner-v2-light.png">
-    <img src="./docs/assets/branding/game-sparker-banner-v2-dark.png" alt="Game Sparker" width="680">
+    <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/branding/game-sparker-banner-v3-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="./docs/assets/branding/game-sparker-banner-v3-light.png">
+    <img src="./docs/assets/branding/game-sparker-banner-v3-dark.png" alt="Game Sparker" width="680">
   </picture>
 
   <p><strong>An asset-first, engineering-first AI game development workbench.</strong></p>
