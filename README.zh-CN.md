@@ -1,5 +1,9 @@
 <div align="center">
-  <img src="./docs/assets/branding/game-sparker-banner.png" alt="Game Sparker" width="680">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/branding/game-sparker-banner-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="./docs/assets/branding/game-sparker-banner-light.png">
+    <img src="./docs/assets/branding/game-sparker-banner-dark.png" alt="Game Sparker" width="600">
+  </picture>
 
   <p><strong>资产优先、工程先行的 AI 游戏开发工作台。</strong></p>
   <p>
@@ -7,11 +11,8 @@
   </p>
   <p>
     <img alt="Electron 45" src="https://img.shields.io/badge/Electron-45-47848F?logo=electron&logoColor=white">
-    <img alt="Node.js 24+" src="https://img.shields.io/badge/Node.js-24%2B-339933?logo=nodedotjs&logoColor=white">
-    <img alt="TypeScript 5" src="https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white">
     <img alt="NVIDIA DGX Spark" src="https://img.shields.io/badge/NVIDIA-DGX%20Spark-76B900?logo=nvidia&logoColor=white">
     <img alt="Agents: Pi · Codex · ACP" src="https://img.shields.io/badge/Agents-Pi%20%C2%B7%20Codex%20%C2%B7%20ACP-6C63FF">
-    <img alt="MCP: Godot · Unity · UE · Blender" src="https://img.shields.io/badge/MCP-Godot%20%C2%B7%20Unity%20%C2%B7%20UE%20%C2%B7%20Blender-E87D0D">
     <a href="https://github.com/SidneyArt/GameSparker/releases/latest"><img alt="GitHub Release" src="https://img.shields.io/github/v/release/SidneyArt/GameSparker?label=release&color=2EA043"></a>
     <a href="./LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-007EC6"></a>
   </p>
