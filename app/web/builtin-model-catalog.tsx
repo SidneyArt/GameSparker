@@ -6,6 +6,7 @@ import { ModelOptions, RetryOptions } from './builtin-model-options.tsx';
 import { api, describeError, json, operationId } from './api.ts';
 import { Icon } from './workspace-chrome.tsx';
 import { ModelIdField } from './model-id-field.tsx';
+import { ModelScopeQuickConnect } from './modelscope-connection.tsx';
 import deepseekLogo from './media-provider-logos/deepseek.svg';
 import qwenLogo from './media-provider-logos/qwen.png';
 import kimiLogo from './media-provider-logos/kimi.png';
@@ -47,16 +48,17 @@ interface CatalogProps {
   catalog: BuiltinCatalog;
   endpoint: string;
   onSaved(next: BuiltinCatalog): void;
+  onChanged(): void;
 }
 
-export function BuiltinModelCatalog({ catalog, endpoint, onSaved }: CatalogProps) {
+export function BuiltinModelCatalog({ catalog, endpoint, onSaved, onChanged }: CatalogProps) {
   const readOnly = catalog.optionsVersion !== 1;
   const [editing, setEditing] = useState<{ initial: BuiltinProviderInput; original: BuiltinCatalog }>();
   const [deleting, setDeleting] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [conflict, setConflict] = useState(false);
-  const [quick, setQuick] = useState<QuickProviderId>();
+  const [quick, setQuick] = useState<QuickProviderId | 'modelscope'>();
   const quickHeading = useId();
   const keyForm = useId();
   const keyInput = keyForm + '-key';
@@ -67,7 +69,7 @@ export function BuiltinModelCatalog({ catalog, endpoint, onSaved }: CatalogProps
   }
   function cancel() { setQuick(undefined); setEditing(undefined); setDeleting(undefined); setError(''); setConflict(false); }
   async function connect(key: string) {
-    if (!quick || busy || conflict) return;
+    if (!quick || quick === 'modelscope' || busy || conflict) return;
     setBusy(true); setError('');
     try {
       const next = await api<BuiltinCatalog>(endpoint + '/builtin/connect', json('POST', { provider: quick, revision: catalog.revision, key }));
@@ -103,11 +105,14 @@ export function BuiltinModelCatalog({ catalog, endpoint, onSaved }: CatalogProps
   const feedback = error && <div className="row"><small role="alert" className="error">{uiText(error)}</small>{conflict &&
     <button type="button" disabled={busy} onClick={() => void reload()}>{uiText("重新载入配置")}</button>}</div>;
   return <div className="builtin-catalog">
-    <div className="builtin-catalog-title"><strong>{uiText("模型供应商")}</strong><small>{catalog.providers.length}</small></div>
+    <div className="builtin-catalog-title"><strong>{uiText("模型供应商")}</strong>
+      <small>{catalog.providers.length + Number(catalog.modelScope?.status === 'connected')}</small></div>
     {readOnly && <small>{uiText("更新这台主机上的 GameSparker 后即可编辑模型配置。")}</small>}
-    {!readOnly && !editing && !deleting && presets.length > 0 && <section className="builtin-quick" aria-labelledby={quickHeading}>
+    {!readOnly && !editing && !deleting && (catalog.modelScope || presets.length > 0) && <section className="builtin-quick" aria-labelledby={quickHeading}>
       <h4 id={quickHeading}>{uiText('快捷接入')}</h4>
       <ul className="builtin-quick-list">
+        {catalog.modelScope && <ModelScopeQuickConnect initial={catalog.modelScope} open={quick === 'modelscope'}
+          onChanged={onChanged} onToggle={() => { if (!busy) { cancel(); setQuick(quick === 'modelscope' ? undefined : 'modelscope'); } }} />}
         {presets.map(id => <li key={id}>
           <button type="button" className="builtin-quick-row" aria-expanded={quick === id}
             aria-controls={quick === id ? keyForm : undefined} disabled={busy}

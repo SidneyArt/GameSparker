@@ -30,6 +30,7 @@ import { installStudioAgents } from './studio-agent-routes.ts';
 import { studioGitRoutes } from './studio-git.ts';
 import { studioGamePreview, studioLocalPreview } from './studio-game-preview.ts';
 import { studioLibraryRoutes } from './studio-library-routes.ts';
+import { installStudioModelScope, readModelScopeOAuth, type ModelScopeOAuthConfig } from './studio-modelscope.ts';
 import { StudioNetwork } from './studio-network.ts';
 import { studioPhonePreviews } from './studio-phone-preview.ts';
 import { StudioSettings, studioModelRoutes, studioSettingsDestination } from './studio-settings.ts';
@@ -100,7 +101,8 @@ async function sendVersionFile(request: FastifyRequest, reply: FastifyReply, fil
   return reply.header('Content-Length', version.bytes).send(request.method === 'HEAD' ? Readable.from([]) : contents || createReadStream(path));
 }
 
-type StudioOptions = { dataDir?: string; checkpointDir?: string; secret?: Uint8Array; origin?: string; modelEnv?: NodeJS.ProcessEnv; trustedEndpoints?: string[]; blenderExecutable?: string };
+type StudioOptions = { dataDir?: string; checkpointDir?: string; secret?: Uint8Array; origin?: string; modelEnv?: NodeJS.ProcessEnv;
+  trustedEndpoints?: string[]; blenderExecutable?: string; modelScopeOAuth?: ModelScopeOAuthConfig };
 
 async function studioSecret(directory: string) {
   const path = join(directory, 'session-key');
@@ -147,7 +149,6 @@ export async function createCompetitionApp(options: { dist?: string | false; log
     const modelConfig = readConfig({ ...studio?.modelEnv, GAMESPARKER_DATA_DIR: dataDir, GAMESPARKER_LOCAL_ONLY: 'true',
       GAMESPARKER_CODEX_IMAGE: 'false' }, { embeddedDatabase: true });
     const settings = new AgentSettings(modelConfig);
-    const registry = new StudioSettings(modelConfig, studio?.blenderExecutable);
     const search = new SemanticSearch(db, files);
     const privateCache = 'private, no-store';
     if (studio) {
@@ -194,6 +195,8 @@ export async function createCompetitionApp(options: { dist?: string | false; log
       if (!request.studioSession) throw new AppError(401, '请从网页工作区主页打开工程。');
       return 'studio-' + request.studioSession;
     }
+    const modelScope = studio && installStudioModelScope(app, studio.modelScopeOAuth, identity);
+    const registry = new StudioSettings(modelConfig, studio?.blenderExecutable, modelScope?.provider);
     async function projectAccess(request: FastifyRequest) {
       const { projectId } = z.object({ projectId: identifier }).parse(request.params);
       const showcase = projects.get(projectId);
@@ -223,7 +226,7 @@ export async function createCompetitionApp(options: { dist?: string | false; log
       settings: (login, location) => registry.forProject(login, location), skills: (login, location) => registry.skillsForProject(login, location),
       repository: studioGit.agent,
     }, sharePhone, frameAncestors) : undefined;
-    if (studio) studioModelRoutes(app, registry, transport, ssh, identity);
+    if (modelScope) studioModelRoutes(app, registry, transport, ssh, identity, modelScope.status);
     let stopTags: Awaited<ReturnType<typeof startTagWorker>> | undefined;
     if (studio) app.addHook('onReady', async () => {
       stopTags = await startTagWorker(db, files, async (location, image, labels, signal, projectId) => {
@@ -537,11 +540,13 @@ if (import.meta.main) {
     }
   }
   const secret = process.env.GAMESPARKER_STUDIO_SESSION_SECRET;
+  const studioHost = process.env.STUDIO_HOST?.trim();
+  const origin = process.env.GAMESPARKER_STUDIO_ORIGIN || (studioHost ? 'https://' + studioHost : undefined);
   const app = await createCompetitionApp({ logger: true, studio: {
-    dataDir, checkpointDir: process.env.GAMESPARKER_STUDIO_CHECKPOINT_DIR, origin: process.env.GAMESPARKER_STUDIO_ORIGIN,
+    dataDir, checkpointDir: process.env.GAMESPARKER_STUDIO_CHECKPOINT_DIR, origin,
     secret: secret && Buffer.from(secret) || undefined, modelEnv,
     trustedEndpoints: process.env.GAMESPARKER_STUDIO_TRUSTED_ENDPOINTS?.split(',').map(value => value.trim()).filter(Boolean),
-    blenderExecutable,
+    blenderExecutable, modelScopeOAuth: readModelScopeOAuth(origin, process.env),
   } });
   const port = z.coerce.number().int().min(1).max(65535).parse(process.env.PORT ?? '7860');
   for (const signal of ['SIGTERM', 'SIGINT'] as const) process.once(signal, () => void app.close());

@@ -1,0 +1,123 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
+import type { InjectOptions } from 'fastify';
+import type { AgentRun, Capabilities, Project } from '../shared/contracts.ts';
+import { createCompetitionApp } from '../server/competition.ts';
+import { readModelScopeOAuth } from '../server/studio-modelscope.ts';
+
+test('Studio binds ModelScope OAuth to the initiating workspace and uses it for an Agent turn', async context => {
+  const origin = 'https://studio.example.test';
+  const auth = '/api/studio/modelscope';
+  const settings = '/api/hosts/service/agent-settings/builtin';
+  const capabilities = '/api/hosts/service/capabilities';
+  const model = 'Qwen/Qwen3.8-27B';
+  const accessToken = 'fixture-modelscope-access-token';
+  const env = { OAUTH_CLIENT_ID: 'fixture-client', OAUTH_CLIENT_SECRET: 'fixture-client-secret', OAUTH_SCOPES: 'openid profile' };
+  assert.equal(readModelScopeOAuth(origin, env), undefined);
+  const modelScopeOAuth = readModelScopeOAuth(origin, { ...env, OAUTH_SCOPES: 'openid profile api-inference read-repos' });
+  assert(modelScopeOAuth);
+  const app = await createCompetitionApp({ dist: false, studio: { origin, modelScopeOAuth } });
+  context.after(() => app.close());
+  let exchanged = 0, runs = 0;
+  context.mock.method(globalThis, 'fetch', async (input: string | URL | Request, init?: RequestInit) => {
+    const request = new Request(input, init);
+    if (request.url === 'https://www.modelscope.cn/oauth/token') {
+      exchanged++;
+      const form = new URLSearchParams(await request.text());
+      assert.equal(form.get('redirect_uri'), origin + '/auth/callback');
+      assert.equal(form.get('client_secret'), env.OAUTH_CLIENT_SECRET);
+      assert.equal(form.get('code'), 'fixture-code');
+      return Response.json({ access_token: accessToken, expires_in: 3600, scope: 'openid profile api-inference' });
+    }
+    assert.equal(request.headers.get('Authorization'), 'Bearer ' + accessToken);
+    if (request.url === 'https://www.modelscope.cn/oauth/userinfo') {
+      return Response.json({ sub: 'fixture-subject', preferred_username: 'Fixture Player' });
+    }
+    if (request.url === 'https://api-inference.modelscope.cn/v1/models') {
+      return Response.json({ data: [{ id: model }] });
+    }
+    if (request.url === 'https://api-inference.modelscope.cn/v1/chat/completions') {
+      runs++;
+      assert.equal((await request.json()).model, model);
+      const frame = (delta: object, finish_reason: string | null) => 'data: ' + JSON.stringify({
+        id: 'fixture-completion', object: 'chat.completion.chunk', created: 1, model, choices: [{ index: 0, delta, finish_reason }],
+      }) + '\n\n';
+      return new Response(frame({ role: 'assistant', content: '已通过魔搭模型完成。' }, null) + frame({}, 'stop') + 'data: [DONE]\n\n',
+        { headers: { 'Content-Type': 'text/event-stream' } });
+    }
+    assert.fail('Unexpected upstream request to ' + new URL(request.url).origin);
+  });
+  const host = new URL(origin).host;
+  function request(url: string, options: Omit<InjectOptions, 'url'> = {}, cookie?: string) {
+    return app.inject({ ...options, url, headers: { host, origin, 'sec-fetch-site': 'same-origin', ...(cookie && { cookie }), ...options.headers } });
+  }
+  const owner = await request('/api/bootstrap');
+  const visitorCookie = String(owner.headers['set-cookie']).split(';')[0];
+  const otherCookie = String((await request('/api/bootstrap')).headers['set-cookie']).split(';')[0];
+  const ownerRequest = (url: string, options?: Omit<InjectOptions, 'url'>) => request(url, options, visitorCookie);
+  assert.equal((await request(auth + '/start', { method: 'POST' })).statusCode, 401);
+  assert.equal((await ownerRequest(auth + '/start', { method: 'POST', headers: { origin: 'https://foreign.example' } })).statusCode, 403);
+  assert.deepEqual((await ownerRequest(settings)).json().modelScope, { status: 'disconnected' });
+  await ownerRequest(capabilities); // Warm the cache before granting access.
+
+  async function begin() {
+    const { path } = (await ownerRequest(auth + '/start', { method: 'POST' })).json();
+    const popup = (site: string) => request(path, { headers: {
+      'sec-fetch-site': site, 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document',
+    } });
+    assert.equal((await popup('cross-site')).statusCode, 403);
+    const launch = await popup('same-origin');
+    assert.equal(launch.statusCode, 302);
+    const oauth = new URL(String(launch.headers.location));
+    assert.equal(oauth.searchParams.get('scope'), 'openid profile api-inference');
+    assert.equal(oauth.searchParams.get('redirect_uri'), origin + '/auth/callback');
+    const cookies = String(launch.headers['set-cookie']);
+    assert.match(cookies, /^__Host-gs-modelscope-proof=.*; Path=\/; HttpOnly; SameSite=Lax;.*; Secure$/);
+    assert.equal((await popup('same-origin')).statusCode, 400);
+    return { state: oauth.searchParams.get('state'), proof: cookies.split(';')[0] };
+  }
+  const callback = (state: string | null, input: string, cookie?: string) => app.inject({
+    url: '/auth/callback?state=' + state + '&' + input, headers: { host, 'sec-fetch-site': 'cross-site', ...(cookie && { cookie }) },
+  });
+  const denied = await begin();
+  await callback(denied.state, 'error=access_denied', denied.proof);
+  assert.deepEqual((await ownerRequest(auth)).json(), { status: 'failed', reason: 'denied' });
+  assert.equal(exchanged, 0);
+  const { state, proof } = await begin();
+  assert.equal((await callback(state, 'code=fixture-code')).headers.location, auth + '/result');
+  assert.equal(exchanged, 0);
+  assert.equal((await callback(state, 'code=fixture-code', proof)).headers.location, auth + '/result?connected=1');
+  await callback(state, 'code=fixture-code', proof);
+  assert.equal(exchanged, 1);
+  const catalog = await ownerRequest(settings);
+  assert.equal(catalog.json().modelScope.account, 'Fixture Player');
+  assert(!catalog.payload.includes(accessToken));
+  assert.deepEqual((await request(auth, undefined, otherCookie)).json(), { status: 'disconnected' });
+  const choices = (await ownerRequest(capabilities)).json<Capabilities>().builtinModels;
+  const choice = choices?.find(item => item.model === model);
+  assert(choice?.available);
+  assert.equal((await request(capabilities, undefined, otherCookie)).json<Capabilities>().builtinModels?.length, 0);
+
+  const project = owner.json<{ projects: Project[] }>().projects[0];
+  const base = '/api/projects/' + project.id;
+  const conversations = base + '/conversations';
+  const conversation = await ownerRequest(conversations, { method: 'POST', payload: { runner: 'pi', builtinModel: choice.id } });
+  assert.equal(conversation.statusCode, 200, conversation.payload);
+  const id = randomUUID();
+  const run = await ownerRequest(`${conversations}/${conversation.json().id}/runs`, { method: 'POST',
+    payload: { id, prompt: '请回复一行文字。', references: [] } });
+  assert.equal(run.statusCode, 202, run.payload);
+  let result: AgentRun | undefined;
+  for (let attempt = 0; attempt < 80; attempt++) {
+    result = (await ownerRequest(base + '/runs/' + id)).json<AgentRun>();
+    if (result.status !== 'queued' && result.status !== 'running') break;
+    await delay(100);
+  }
+  assert.equal(result?.status, 'succeeded', JSON.stringify(result));
+  assert.equal(result?.answer, '已通过魔搭模型完成。');
+  assert.equal(runs, 1);
+  assert.deepEqual((await ownerRequest(auth, { method: 'DELETE' })).json(), { status: 'disconnected' });
+  assert.equal((await ownerRequest(capabilities)).json<Capabilities>().builtinModels?.length, 0);
+});

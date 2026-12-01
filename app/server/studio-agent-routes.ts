@@ -89,7 +89,7 @@ export function installStudioAgents(app: FastifyInstance, db: Pool, files: FileO
 
   const capabilityCache = new WeakMap<AgentSettings, { revision: string; value: Promise<Pick<Capabilities, 'pi' | 'pi-local' | 'builtinModels'>>; until: number }>();
   async function getCapabilities(login: string, settings: AgentSettings, refresh = false, destination?: string) {
-    const { revision } = settings.builtinCatalog();
+    const revision = settings.builtinRuntimeRevision();
     const cached = capabilityCache.get(settings);
     if (!refresh && cached?.revision === revision && cached.until > Date.now()) return cached.value;
     const value = ownerRuntime.run(login, () => describeBuiltinModels(settings), destination).then(info => {

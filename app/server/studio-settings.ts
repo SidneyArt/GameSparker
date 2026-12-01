@@ -7,7 +7,9 @@ import { probeHostedBlender } from './blender.ts';
 import { AppError, type Config } from './config.ts';
 import { sha256 } from './files.ts';
 import { hostModelSettings } from './host-model-settings.ts';
+import type { BuiltinCatalog, BuiltinProviderInput } from '../shared/builtin-models.ts';
 import { maxHostSkillBytes, type ProjectLocation } from '../shared/contracts.ts';
+import type { ModelScopeStatus } from '../shared/modelscope.ts';
 import type { StudioNetwork } from './studio-network.ts';
 import { StudioSkills } from './studio-skills.ts';
 import type { StudioSsh } from './studio-ssh.ts';
@@ -17,10 +19,13 @@ export class StudioSettings {
   private readonly skillStores = new Map<string, StudioSkills>();
   private readonly defaults: Config;
   private readonly blenderExecutable: string;
+  private readonly accountProvider?: (login: string) => BuiltinProviderInput | undefined;
 
-  constructor(defaults: Config, blenderExecutable = '') {
+  constructor(defaults: Config, blenderExecutable = '',
+    accountProvider?: (login: string) => BuiltinProviderInput | undefined) {
     this.defaults = defaults;
     this.blenderExecutable = blenderExecutable;
+    this.accountProvider = accountProvider;
   }
 
   private profileDirectory(login: string, destination?: string) {
@@ -45,7 +50,7 @@ export class StudioSettings {
       const visitor = this.profileDirectory(login);
       const dataDir = this.profileDirectory(login, destination);
       entry = mkdir(dataDir, { recursive: true, mode: 0o700 }).then(() => new AgentSettings({ ...this.defaults, dataDir },
-        this.blenderExecutable, destination ? visitor : undefined));
+        this.blenderExecutable, destination ? visitor : undefined, () => this.accountProvider?.(login)));
       this.visitors.set(key, entry);
       void entry.catch(() => { if (this.visitors.get(key) === entry) this.visitors.delete(key); });
     }
@@ -79,7 +84,8 @@ const read = /^\/(?:providers|builtin|services|media-models|semantic)$/;
 const write = /^\/(?:builtin|providers|pi(?:-local)?|media-models\/(?:vision|image)|semantic|generation\/(?:providers|defaults)\/[a-z0-9-]+)$/;
 const probe = /^\/(?:builtin\/(?:models|connect)|pi(?:-local)?\/models|media-models\/vision\/models|semantic\/(?:models|test)|generation\/providers\/[a-z0-9-]+\/models)$/;
 
-export function studioModelRoutes(app: FastifyInstance, registry: StudioSettings, network: StudioNetwork, ssh: StudioSsh, identity: (request: FastifyRequest) => string) {
+export function studioModelRoutes(app: FastifyInstance, registry: StudioSettings, network: StudioNetwork, ssh: StudioSsh, identity: (request: FastifyRequest) => string,
+  modelScopeStatus: (login: string) => ModelScopeStatus) {
   app.route({ method: ['GET', 'PUT', 'POST', 'DELETE'], url: '/api/hosts/:hostId/agent-settings/skills',
     bodyLimit: Math.ceil(maxHostSkillBytes / 3) * 4 + 256 * 1024,
     async handler(request) {
@@ -111,14 +117,16 @@ export function studioModelRoutes(app: FastifyInstance, registry: StudioSettings
         throw new AppError(404, '主机设置项不存在。');
       }
       const settings = await registry.forVisitor(login, destination);
-      return network.run(() => {
+      return network.run(async () => {
         const body = request.body as { url?: unknown; audioUrl?: unknown; providers?: unknown } | undefined;
         if (verb === 'PUT' || verb === 'POST') {
           const urls = [body?.url, body?.audioUrl];
           if (Array.isArray(body?.providers)) urls.push(...body.providers.map(row => row?.url));
           for (const url of urls) if (typeof url === 'string' && url) network.modelUrl(url);
         }
-        return hostModelSettings(settings, piRuntime, verb, path, request.body);
+        const result = await hostModelSettings(settings, piRuntime, verb, path, request.body);
+        if (path === '/builtin' || path === '/builtin/connect') return { ...(result as BuiltinCatalog), modelScope: modelScopeStatus(login) };
+        return result;
       }, destination ? ssh.modelForward(login, destination) : undefined);
     },
   });

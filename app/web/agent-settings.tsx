@@ -141,7 +141,7 @@ export function AgentProviderConfiguration({ runner, hostId, catalog, state, onC
   const endpoint = '/hosts/' + encodeURIComponent(hostId) + '/agent-settings';
   if (isAcpRunner(runner)) return <AcpConnection runner={runner} endpoint={endpoint} state={state} onChecked={onChecked} />;
   if (runner === 'codex') return <CodexLogin endpoint={endpoint} onChanged={onChanged} />;
-  return catalog && <BuiltinModelCatalog catalog={catalog} endpoint={endpoint} onSaved={onCatalogSaved} />;
+  return catalog && <BuiltinModelCatalog catalog={catalog} endpoint={endpoint} onSaved={onCatalogSaved} onChanged={onChanged} />;
 }
 
 const acpHelp = {

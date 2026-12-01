@@ -1,4 +1,5 @@
 import { reasoningLevels, type ReasoningLevel } from './contracts.ts';
+import type { ModelScopeStatus } from './modelscope.ts';
 
 export const providerApis = ['openai-completions', 'openai-responses', 'anthropic-messages', 'google-generative-ai'] as const;
 export type ProviderApi = typeof providerApis[number];
@@ -101,6 +102,7 @@ export interface BuiltinCatalog {
   localOnly: boolean;
   enabled: boolean;
   providers: BuiltinProvider[];
+  modelScope?: ModelScopeStatus;
 }
 
 export interface BuiltinProviderInput extends Omit<BuiltinProvider, 'hasKey' | 'defaultModels'> {

@@ -49,6 +49,12 @@ docker run --rm -p 127.0.0.1:7860:7860 -v gamesparker-studio-data:/var/lib/games
 
 部署密钥通过环境注入。浏览器配置的模型地址使用网页服务可访问的公网 HTTPS，部署方可通过 `GAMESPARKER_STUDIO_TRUSTED_ENDPOINTS` 指定额外的可信地址。部署到魔搭 Docker 创空间时，将导出文件上传到空间根目录。账号绑定和实名认证要求见[魔搭文档](https://modelscope.cn/docs/studios/docker)。
 
+### 使用魔搭账号连接 Agent
+
+在 Docker 创空间的「调整部署设置 → OAuth 设置」启用 OAuth，勾选 `openid`、`profile` 和 `api-inference` 后重新部署。平台会注入 `OAUTH_CLIENT_ID`、`OAUTH_CLIENT_SECRET`、`OAUTH_SCOPES` 和 `STUDIO_HOST`。自托管部署可以使用独立的魔搭互联应用，设置前三个变量和 `GAMESPARKER_STUDIO_ORIGIN`，并注册该 HTTPS 来源下的 `/auth/callback`。
+
+网页版新手引导和主机设置的「快捷接入」第一项是魔搭。用户在新标签页授权后，可在 Agent 模型菜单中选择魔搭 API-Inference 的语言模型。调用使用当前用户的账号额度。授权保存在网页服务内存中，服务重启或授权过期后需要重新登录。[创空间 OAuth 设置](https://modelscope.cn/docs/studios/oauth) · [API-Inference 使用说明](https://modelscope.cn/docs/model-service/API-Inference/intro)
+
 ### Blender 建模
 
 标准镜像含 Blender。在「插件管理」中可检测 Blender 并按主机与工程启用。在 Agent 会话里选择 Blender 插件，然后新建模型、继续编辑本会话的建模结果，或引用工程中内嵌纹理和缓冲区的 GLB 或 glTF 模型。Blender 在网页工作区运行。GLB、可编辑的 `.blend` 和 FBX 可以保存到托管工程，也可以写入 SSH 工程的远程目录。自行构建时可通过 `--build-arg GAMESPARKER_INSTALL_BLENDER=0` 省略 Blender，或用 `GAMESPARKER_STUDIO_BLENDER_EXECUTABLE` 指定运行环境中的其他安装。

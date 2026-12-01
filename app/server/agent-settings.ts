@@ -176,12 +176,15 @@ export class AgentSettings {
   private readonly path: string;
   private readonly config: Config;
   private readonly fallbackPath?: string;
+  private readonly accountProvider?: () => BuiltinProviderInput | undefined;
 
   readonly hostedBlender?: string;
 
-  constructor(config: Config, hostedBlender?: string, fallbackDirectory?: string) {
+  constructor(config: Config, hostedBlender?: string, fallbackDirectory?: string,
+    accountProvider?: () => BuiltinProviderInput | undefined) {
     this.config = config;
     this.hostedBlender = hostedBlender;
+    this.accountProvider = accountProvider;
     this.path = join(config.dataDir, 'agent-connections.json');
     if (fallbackDirectory) this.fallbackPath = join(fallbackDirectory, 'agent-connections.json');
   }
@@ -250,6 +253,12 @@ export class AgentSettings {
     return { enabled, revision, optionsVersion: 1, localOnly: this.config.localOnly, providers };
   }
 
+  builtinRuntimeRevision() {
+    const { revision } = this.builtinCatalog();
+    const accountKey = this.accountProvider?.()?.key;
+    return accountKey ? createHash('sha256').update(revision + '\0' + accountKey).digest('hex') : revision;
+  }
+
   builtinCredentials(input: { providerId?: string; url: string; key?: string | null; api?: ProviderApi }) {
     const url = normalizeUrl(input.url);
     const provider = this.entries().find(p => p.id === input.providerId && normalizeUrl(p.url) === url);
@@ -287,7 +296,9 @@ export class AgentSettings {
 
   builtinModels() {
     if (!this.builtinEnabled()) return [];
-    return this.entries().filter(p => p.enabled).flatMap(provider => provider.models.map(entry => {
+    const account = this.accountProvider?.();
+    const providers = account ? [...this.entries(), account] : this.entries();
+    return providers.filter(p => p.enabled).flatMap(provider => provider.models.map(entry => {
       const config: ModelConfig = { url: provider.url, key: this.providerKey(provider), model: entry.model, context: entry.context,
         maxTokens: entry.maxTokens, input: entry.input,
         api: provider.api ?? defaultApi, retry: provider.retry, levels: entry.levels, defaultLevel: entry.defaultLevel,
