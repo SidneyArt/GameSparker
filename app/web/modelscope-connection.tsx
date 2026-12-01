@@ -18,6 +18,7 @@ export function ModelScopeQuickConnect({ initial, open, onToggle, onChanged }: {
   const [status, setStatus] = useState(initial);
   const current = useRef(initial);
   const [busy, setBusy] = useState(false);
+  const [authorization, setAuthorization] = useState('');
   const [error, setError] = useState('');
   const details = useId();
   const available = initial.status !== 'unavailable';
@@ -59,20 +60,23 @@ export function ModelScopeQuickConnect({ initial, open, onToggle, onChanged }: {
   }, [available, busy, update]);
 
   async function start() {
-    const popup = window.open('about:blank', '_blank');
-    if (!popup) {
+    const embedded = window.location.hostname.endsWith('.ms.show');
+    const popup = embedded ? undefined : window.open('about:blank', '_blank');
+    if (!embedded && !popup) {
       setError('请允许弹出窗口，然后重试魔搭登录。');
       return;
     }
-    popup.opener = null;
+    if (popup) popup.opener = null;
+    setAuthorization('');
     setBusy(true);
     setError('');
     try {
-      const { path } = await api<{ path: string }>(endpoint + '/start', { method: 'POST' });
-      popup.location.replace(new URL(path, window.location.origin).href);
+      const response = await api<{ path: string } | { authorization: string }>(endpoint + '/start', { method: 'POST' });
+      if ('authorization' in response) setAuthorization(response.authorization);
+      else popup?.location.replace(new URL(response.path, window.location.origin).href);
       update({ status: 'authorizing' });
     } catch (cause) {
-      popup.close();
+      popup?.close();
       setError(describeError(cause));
     } finally {
       setBusy(false);
@@ -104,6 +108,10 @@ export function ModelScopeQuickConnect({ initial, open, onToggle, onChanged }: {
         pending ? uiText('请在新标签页完成魔搭授权。') : uiText('授权后使用你的魔搭账号调用 API-Inference。')}</small>
       {available && (connected
         ? <button type="button" disabled={busy} onClick={() => void disconnect()}>{uiText('断开魔搭')}</button>
+        : pending && authorization ? <div className="builtin-modelscope-actions">
+          <a href={authorization} target="_blank" rel="noopener noreferrer">{uiText('打开魔搭授权页')}</a>
+          <button type="button" disabled={busy} onClick={() => void start()}>{uiText('重新发起授权')}</button>
+        </div>
         : <button type="button" className="primary" disabled={busy} onClick={() => void start()}>
           {uiText(pending ? '重新发起授权' : '使用魔搭账号登录')}</button>)}
       {failure && <small role="alert" className="error builtin-quick-feedback">{uiText(failure)}</small>}

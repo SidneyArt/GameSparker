@@ -466,6 +466,7 @@ export const english: Readonly<Record<string, string>> = {
   '已连接魔搭账号 {0}，可以在 Agent 中选择模型。': 'Connected to ModelScope as {0}. Select a model in Agent.',
   '请在新标签页完成魔搭授权。': 'Complete ModelScope authorization in the new tab.',
   '使用魔搭账号登录': 'Sign in with ModelScope',
+  '打开魔搭授权页': 'Open ModelScope authorization',
   '重新发起授权': 'Retry authorization',
   '断开魔搭': 'Disconnect ModelScope',
   '请允许弹出窗口，然后重试魔搭登录。': 'Allow pop-ups and try signing in to ModelScope again.',

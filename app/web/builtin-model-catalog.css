@@ -37,6 +37,7 @@
 .builtin-quick-form > button { white-space: nowrap; }
 .builtin-modelscope-form { align-items: center; }
 .builtin-modelscope-form > small { min-width: 0; overflow-wrap: anywhere; }
+.builtin-modelscope-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .builtin-quick-row > small { max-width: 45%; color: var(--muted); }
 .builtin-catalog .builtin-icon { display: grid; place-items: center; flex: none; width: 28px; min-height: 28px; padding: 4px; background: transparent; color: var(--muted); }
 .builtin-catalog .builtin-icon:hover:enabled { background: var(--raised); color: var(--text); }

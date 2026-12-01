@@ -13,6 +13,8 @@ const callback = '/auth/callback';
 const lifetime = 8 * 60_000;
 const secret = () => randomBytes(32).toString('base64url');
 const challengeSchema = z.string().regex(/^[\w-]{43}$/);
+const callbackSchema = z.object({ state: challengeSchema, code: z.string().min(1).max(2048).optional(),
+  error: z.string().max(256).optional() });
 const tokenSchema = z.object({
   access_token: z.string().min(1).max(8192).regex(/^[A-Za-z0-9._~+/-]+=*$/),
   token_type: z.string().regex(/^Bearer$/i).optional(),
@@ -101,6 +103,13 @@ export function installStudioModelScope(app: FastifyInstance, config: ModelScope
     if (grant) return { id: 'modelscope', name: 'ModelScope', url: inferenceUrl, key: grant.key, enabled: true, models };
   }
   if (!config || !redirectUri) return { status, provider };
+  const embedded = new URL(config.origin).hostname.endsWith('.ms.show');
+  function authorization(state: string) {
+    const url = new URL(issuer + '/oauth/authorize');
+    url.search = new URLSearchParams({ client_id: config!.clientId, redirect_uri: redirectUri!,
+      response_type: 'code', scope: scopes.join(' '), state }).toString();
+    return url.href;
+  }
 
   const sweep = setInterval(() => {
     const now = Date.now();
@@ -125,7 +134,7 @@ export function installStudioModelScope(app: FastifyInstance, config: ModelScope
     browser.attempt = attempt;
     browsers.set(login, browser);
     challenges.set(challenge, attempt);
-    return { path: route + '/authorize?launch=' + challenge };
+    return embedded ? { authorization: authorization(challenge) } : { path: route + '/authorize?launch=' + challenge };
   });
   app.delete(route, (request, reply) => {
     noCache(reply);
@@ -140,7 +149,7 @@ export function installStudioModelScope(app: FastifyInstance, config: ModelScope
     noCache(reply);
     // This navigation comes from the workspace. The popup has a different cookie
     // partition, so a top-level proof cookie is issued before leaving for OAuth.
-    if (request.method !== 'GET' || request.headers['sec-fetch-site'] !== 'same-origin' ||
+    if (embedded || request.method !== 'GET' || request.headers['sec-fetch-site'] !== 'same-origin' ||
         request.headers['sec-fetch-mode'] !== 'navigate' || request.headers['sec-fetch-dest'] !== 'document') {
       throw new AppError(403, '请从网页工作区发起魔搭授权。');
     }
@@ -152,50 +161,77 @@ export function installStudioModelScope(app: FastifyInstance, config: ModelScope
     attempt.proof = secret();
     challenges.set(attempt.challenge, attempt);
     writeProof(reply, attempt.proof, Math.ceil(lifetime / 1000));
-    const url = new URL(issuer + '/oauth/authorize');
-    url.search = new URLSearchParams({ client_id: config.clientId, redirect_uri: redirectUri,
-      response_type: 'code', scope: scopes.join(' '), state: attempt.challenge }).toString();
-    return reply.redirect(url.href);
+    return reply.redirect(authorization(attempt.challenge));
   });
 
-  app.get(callback, async (request, reply) => {
-    noCache(reply);
-    const result = (connected: boolean) => reply.redirect(route + (connected ? '/result?connected=1' : '/result'), 303);
-    const parsed = z.object({ state: challengeSchema, code: z.string().min(1).max(2048).optional(),
-      error: z.string().max(256).optional() }).safeParse(request.query);
-    if (request.method !== 'GET' || !parsed.success) return result(false);
-    const { state, code, error } = parsed.data;
-    const attempt = challenges.get(state);
-    const proof = challengeSchema.safeParse(proofCookie(request.headers.cookie, cookie));
-    if (!attempt?.proof || attempt.expiresAt <= Date.now() || !proof.success ||
-        !timingSafeEqual(Buffer.from(attempt.proof), Buffer.from(proof.data))) return result(false);
+  async function finish(attempt: Attempt, { state, code, error }: z.infer<typeof callbackSchema>) {
     challenges.delete(state);
-    writeProof(reply, '', 0);
     const { browser } = attempt;
     function failed(reason: Failure) {
       if (browser.attempt === attempt) {
         clearAttempt(browser);
         browser.failure = { reason, expiresAt: Date.now() + lifetime };
       }
-      return result(false);
+      return false;
     }
     if (error || !code) return failed(error === 'access_denied' ? 'denied' : 'service');
     try {
       const token = tokenSchema.parse(await upstream('/oauth/token', {
         method: 'POST', body: new URLSearchParams({ grant_type: 'authorization_code', code,
-          redirect_uri: redirectUri, client_id: config.clientId, client_secret: config.clientSecret }),
+          redirect_uri: redirectUri!, client_id: config!.clientId, client_secret: config!.clientSecret }),
       }));
       if (token.scope !== undefined && !token.scope.split(/\s+/).includes('api-inference')) return failed('denied');
       const expiresAt = Date.now() + Math.min(token.expires_in, 30 * 86400) * 1000;
       const user = userSchema.parse(await upstream('/oauth/userinfo', { headers: { Authorization: 'Bearer ' + token.access_token } }));
-      if (browser.attempt !== attempt) return result(false);
+      if (browser.attempt !== attempt) return false;
       if (attempt.expiresAt <= Date.now() || expiresAt <= Date.now()) return failed('expired');
       browser.grant = { key: token.access_token, account: (user.preferred_username || user.name || 'ModelScope').slice(0, 160), expiresAt };
       clearAttempt(browser);
-      return result(true);
+      return true;
     } catch {
       return failed('service');
     }
+  }
+
+  app.get(callback, async (request, reply) => {
+    noCache(reply);
+    const result = (connected: boolean) => reply.redirect(route + (connected ? '/result?connected=1' : '/result'), 303);
+    const parsed = callbackSchema.safeParse(request.query);
+    if (request.method !== 'GET' || !parsed.success) return result(false);
+    if (embedded) {
+      // ModelScope forwards callback navigations into its Studio iframe. A same-origin
+      // POST there has the signed workspace cookie in the initiating browser partition.
+      const nonce = secret();
+      return reply.type('text/html; charset=utf-8')
+        .header('Content-Security-Policy', `default-src 'none'; connect-src 'self'; frame-ancestors https://modelscope.cn https://www.modelscope.cn; script-src 'nonce-${nonce}'`)
+        .send(`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>Game Sparker · ModelScope</title>
+          <p id="status">正在确认魔搭授权…</p><script nonce="${nonce}">
+            const query = new URLSearchParams(location.search);
+            const payload = Object.fromEntries(['state', 'code', 'error'].filter(key => query.has(key)).map(key => [key, query.get(key)]));
+            history.replaceState(null, '', location.pathname);
+            fetch('${route}/complete', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)})
+              .then(async response => response.ok && (await response.json()).connected)
+              .catch(() => false).then(connected => {
+                document.getElementById('status').textContent = connected
+                  ? '已连接魔搭，可以关闭此页并返回 Game Sparker。' : '魔搭授权未完成，请返回原工作区重试。';
+              });
+          </script></html>`);
+    }
+    const attempt = challenges.get(parsed.data.state);
+    const proof = challengeSchema.safeParse(proofCookie(request.headers.cookie, cookie));
+    if (!attempt?.proof || attempt.expiresAt <= Date.now() || !proof.success ||
+        !timingSafeEqual(Buffer.from(attempt.proof), Buffer.from(proof.data))) return result(false);
+    writeProof(reply, '', 0);
+    return result(await finish(attempt, parsed.data));
+  });
+
+  if (embedded) app.post(route + '/complete', { bodyLimit: 8192 }, async (request, reply) => {
+    noCache(reply);
+    const login = identity(request);
+    const input = callbackSchema.parse(request.body);
+    const attempt = challenges.get(input.state);
+    if (!attempt || liveBrowser(login)?.attempt !== attempt) return { connected: false };
+    return { connected: await finish(attempt, input) };
   });
 
   app.get(route + '/result', (request, reply) => {

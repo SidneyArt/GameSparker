@@ -2,10 +2,55 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import type { InjectOptions } from 'fastify';
+import Fastify, { type InjectOptions } from 'fastify';
 import type { AgentRun, Capabilities, Gallery, Project } from '../shared/contracts.ts';
 import { createCompetitionApp } from '../server/competition.ts';
-import { readModelScopeOAuth } from '../server/studio-modelscope.ts';
+import { installStudioModelScope, readModelScopeOAuth } from '../server/studio-modelscope.ts';
+import { installStudioSessions } from '../server/studio-session.ts';
+import { AppError } from '../server/config.ts';
+
+test('ModelScope gateway callback completes only in the initiating workspace cookie partition', async context => {
+  const origin = 'https://studio-fixture.ms.show';
+  const route = '/api/studio/modelscope';
+  const app = Fastify();
+  context.after(() => app.close());
+  installStudioSessions(app, { secret: new Uint8Array(32).fill(7), origin });
+  installStudioModelScope(app, { clientId: 'fixture-client', clientSecret: 'fixture-secret', origin }, request => {
+    if (!request.studioSession) throw new AppError(401, 'Session required');
+    return request.studioSession;
+  });
+  app.get('/api/bootstrap', () => ({ ok: true }));
+  const host = new URL(origin).host;
+  const headers = { host, origin, 'sec-fetch-site': 'same-origin' };
+  const browser = async () => String((await app.inject({ url: '/api/bootstrap', headers })).headers['set-cookie']).split(';')[0];
+  const owner = await browser();
+  const other = await browser();
+  const start = await app.inject({ method: 'POST', url: route + '/start', headers: { ...headers, cookie: owner } });
+  const url = new URL(start.json().authorization);
+  assert.equal(url.origin, 'https://www.modelscope.cn');
+  assert.equal(url.searchParams.get('redirect_uri'), origin + '/auth/callback');
+  assert.equal(url.searchParams.get('scope'), 'openid profile api-inference');
+  const input = { state: url.searchParams.get('state'), code: 'fixture-code' };
+  const callback = await app.inject({ url: '/auth/callback?' + new URLSearchParams({ state: input.state!, code: input.code }),
+    headers: { host, 'sec-fetch-site': 'cross-site', 'sec-fetch-dest': 'iframe' } });
+  assert.equal(callback.statusCode, 200);
+  assert.match(callback.payload, /\/complete/);
+  assert.doesNotMatch(callback.payload, /fixture-code/);
+  let exchanges = 0;
+  context.mock.method(globalThis, 'fetch', async (endpoint: string) => {
+    if (endpoint.endsWith('/oauth/token')) {
+      exchanges++;
+      return Response.json({ access_token: 'fixture-token', expires_in: 900, scope: 'openid profile api-inference' });
+    }
+    return Response.json({ sub: 'fixture-subject', name: 'Fixture Player' });
+  });
+  const complete = (cookie: string) => app.inject({ method: 'POST', url: route + '/complete', headers: { ...headers, cookie }, payload: input });
+  assert.deepEqual((await complete(other)).json(), { connected: false });
+  assert.equal(exchanges, 0);
+  assert.deepEqual((await complete(owner)).json(), { connected: true });
+  assert.deepEqual((await complete(owner)).json(), { connected: false });
+  assert.equal(exchanges, 1);
+});
 
 test('Studio binds ModelScope OAuth to the initiating workspace and uses it for an Agent turn', async context => {
   const origin = 'https://studio.example.test';
