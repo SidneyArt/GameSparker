@@ -53,3 +53,6 @@ BytePlus
 The BytePlus glyph comes from the official BytePlus logo.
 https://sf-bpcms.bytepluscdn.com/obj/byteplus-assets/images/bp-logo-colored.svg
 BytePlus retains ownership of its name, logo and trademarks.
+
+ModelScope
+https://modelscope.cn/models/modelscope/logos/resolve/master/badge.svg

@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { InjectOptions } from 'fastify';
-import type { AgentRun, Capabilities, Project } from '../shared/contracts.ts';
+import type { AgentRun, Capabilities, Gallery, Project } from '../shared/contracts.ts';
 import { createCompetitionApp } from '../server/competition.ts';
 import { readModelScopeOAuth } from '../server/studio-modelscope.ts';
 
@@ -21,6 +21,7 @@ test('Studio binds ModelScope OAuth to the initiating workspace and uses it for 
   const app = await createCompetitionApp({ dist: false, studio: { origin, modelScopeOAuth } });
   context.after(() => app.close());
   let exchanged = 0, runs = 0;
+  let versionId: string | undefined;
   context.mock.method(globalThis, 'fetch', async (input: string | URL | Request, init?: RequestInit) => {
     const request = new Request(input, init);
     if (request.url === 'https://www.modelscope.cn/oauth/token') {
@@ -40,11 +41,28 @@ test('Studio binds ModelScope OAuth to the initiating workspace and uses it for 
     }
     if (request.url === 'https://api-inference.modelscope.cn/v1/chat/completions') {
       runs++;
-      assert.equal((await request.json()).model, model);
+      const body = await request.json();
+      assert.equal(body.model, model);
       const frame = (delta: object, finish_reason: string | null) => 'data: ' + JSON.stringify({
         id: 'fixture-completion', object: 'chat.completion.chunk', created: 1, model, choices: [{ index: 0, delta, finish_reason }],
       }) + '\n\n';
-      return new Response(frame({ role: 'assistant', content: '已通过魔搭模型完成。' }, null) + frame({}, 'stop') + 'data: [DONE]\n\n',
+      const last = body.messages.findLast((message: { role: string }) => message.role === 'tool');
+      let name: string | undefined;
+      let args: object = {};
+      if (runs === 1) {
+        name = 'create_candidate_file';
+        args = { filename: 'oauth-smoke.md', text: '# Initial draft\n' };
+      } else if (runs === 3) {
+        assert(versionId);
+        name = 'save_asset_edit';
+        args = { versionId, text: '# Revised draft\n' };
+      } else if (runs === 4) {
+        const content = typeof last.content === 'string' ? last.content : last.content[0].text;
+        assert.equal(JSON.parse(content).saved, true, content);
+      }
+      const delta = name ? { role: 'assistant', tool_calls: [{ index: 0, id: 'fixture-call-' + runs, type: 'function',
+        function: { name, arguments: JSON.stringify(args) } }] } : { role: 'assistant', content: '已通过魔搭模型完成。' };
+      return new Response(frame(delta, null) + frame({}, name ? 'tool_calls' : 'stop') + 'data: [DONE]\n\n',
         { headers: { 'Content-Type': 'text/event-stream' } });
     }
     assert.fail('Unexpected upstream request to ' + new URL(request.url).origin);
@@ -105,19 +123,31 @@ test('Studio binds ModelScope OAuth to the initiating workspace and uses it for 
   const conversations = base + '/conversations';
   const conversation = await ownerRequest(conversations, { method: 'POST', payload: { runner: 'pi', builtinModel: choice.id } });
   assert.equal(conversation.statusCode, 200, conversation.payload);
-  const id = randomUUID();
-  const run = await ownerRequest(`${conversations}/${conversation.json().id}/runs`, { method: 'POST',
-    payload: { id, prompt: '请回复一行文字。', references: [] } });
-  assert.equal(run.statusCode, 202, run.payload);
-  let result: AgentRun | undefined;
-  for (let attempt = 0; attempt < 80; attempt++) {
-    result = (await ownerRequest(base + '/runs/' + id)).json<AgentRun>();
-    if (result.status !== 'queued' && result.status !== 'running') break;
-    await delay(100);
+  async function runTurn(prompt: string) {
+    const id = randomUUID();
+    const run = await ownerRequest(`${conversations}/${conversation.json().id}/runs`, { method: 'POST',
+      payload: { id, prompt, references: [] } });
+    assert.equal(run.statusCode, 202, run.payload);
+    let result: AgentRun | undefined;
+    for (let attempt = 0; attempt < 80; attempt++) {
+      result = (await ownerRequest(base + '/runs/' + id)).json<AgentRun>();
+      if (result.status !== 'queued' && result.status !== 'running') break;
+      await delay(100);
+    }
+    assert.equal(result?.status, 'succeeded', JSON.stringify(result));
+    assert.equal(result?.answer, '已通过魔搭模型完成。');
   }
-  assert.equal(result?.status, 'succeeded', JSON.stringify(result));
-  assert.equal(result?.answer, '已通过魔搭模型完成。');
-  assert.equal(runs, 1);
+  const report = async () => (await ownerRequest(base + '/gallery')).json<Gallery>().assets.find(item => item.latest.filename === 'oauth-smoke.md');
+  await runTurn('创建 oauth-smoke.md。');
+  const created = await report();
+  assert(created);
+  versionId = created.latest.id;
+  await runTurn('修改 oauth-smoke.md。');
+  assert.equal(runs, 4);
+  const asset = await report();
+  assert(asset);
+  const file = await ownerRequest(`${base}/assets/${asset.id}/versions/${asset.latest.id}/file`);
+  assert.equal(file.payload, '# Revised draft\n');
   assert.deepEqual((await ownerRequest(auth, { method: 'DELETE' })).json(), { status: 'disconnected' });
   assert.equal((await ownerRequest(capabilities)).json<Capabilities>().builtinModels?.length, 0);
 });

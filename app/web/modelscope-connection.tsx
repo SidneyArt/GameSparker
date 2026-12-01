@@ -3,6 +3,7 @@ import type { ModelScopeStatus } from '../shared/modelscope.ts';
 import { api, describeError } from './api.ts';
 import { uiText } from './language.ts';
 import { Icon } from './workspace-chrome.tsx';
+import modelScopeLogo from './media-provider-logos/modelscope.svg';
 
 const endpoint = '/studio/modelscope';
 const failures = {
@@ -91,7 +92,7 @@ export function ModelScopeQuickConnect({ initial, open, onToggle, onChanged }: {
   const failure = error || (status.status === 'failed' ? failures[status.reason] : '');
   return <li>
     <button type="button" className="builtin-quick-row" aria-expanded={open} aria-controls={open ? details : undefined} onClick={onToggle}>
-      <span className="builtin-provider-symbol" aria-hidden="true"><Icon name="user" /></span>
+      <span className="builtin-provider-symbol" aria-hidden="true"><img src={modelScopeLogo} alt="" /></span>
       <span>{uiText('魔搭 ModelScope')}</span>
       {connected && <small className="truncate" title={status.account}>{status.account}</small>}
       <Icon name={connected ? 'check' : 'key'} />
