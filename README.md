@@ -154,6 +154,10 @@ Most AI game tools stop at one-shot chat demos—leaving assets scattered across
 2. Open Game Sparker. Select an Agent provider in the first-run guide, or set one up later in Settings. [Agent tutorial](./app/web/tutorials/first-agent.en.md)
 3. Select **Pixel Farm** under **Template Projects** and choose a folder for the new project. Open its `index.html` from the asset library. [First project tutorial](./app/web/tutorials/first-project.en.md)
 
+### Web setup
+
+In the first-run guide, open **Model providers → Quick connect** and select **Sign in with ModelScope**. Confirm authorization in the new tab, then return to Agent and select a ModelScope API-Inference model to chat, create assets, or edit project files. API-Inference requires a linked, identity-verified Alibaba Cloud account. [Web workspace](https://modelscope.cn/studios/Sidney000/GameSpaker) · [API-Inference requirements](https://modelscope.cn/docs/model-service/API-Inference/limits)
+
 ### Linux and SSH workspaces
 
 To host a remote workspace, run the deployment script from the repository root under the Linux account that will own the project files. The script uses Node.js 24 and can provision PostgreSQL 17 with Docker Compose and register a systemd user service.

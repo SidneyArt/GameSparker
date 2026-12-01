@@ -2,7 +2,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { BuiltinModel, BuiltinProviderInput } from '../shared/builtin-models.ts';
-import type { ModelScopeStatus } from '../shared/modelscope.ts';
+import type { ModelScopeAuthorization, ModelScopeStatus } from '../shared/modelscope.ts';
 import { AppError } from './config.ts';
 
 const issuer = 'https://www.modelscope.cn';
@@ -51,7 +51,7 @@ export function readModelScopeOAuth(origin: string | undefined, env: NodeJS.Proc
 type Failure = Extract<ModelScopeStatus, { status: 'failed' }>['reason'];
 type Grant = { account: string; expiresAt: number; key: string };
 type Browser = { grant?: Grant; attempt?: Attempt; failure?: { reason: Failure; expiresAt: number } };
-type Attempt = { browser: Browser; expiresAt: number; challenge: string; proof?: string };
+type Attempt = { browser: Browser; expiresAt: number; challenge: string; opened: boolean; proof?: string };
 
 function proofCookie(header: string | undefined, name: string) {
   const prefix = name + '=';
@@ -83,8 +83,8 @@ export function installStudioModelScope(app: FastifyInstance, config: ModelScope
     const browser = browsers.get(login);
     if (!browser) return;
     if (browser.attempt && browser.attempt.expiresAt <= now) {
+      if (browser.attempt.opened) browser.failure = { reason: 'expired', expiresAt: now + lifetime };
       clearAttempt(browser);
-      browser.failure = { reason: 'expired', expiresAt: now + lifetime };
     }
     if (browser.grant && browser.grant.expiresAt <= now) delete browser.grant;
     if (browser.failure && browser.failure.expiresAt <= now) delete browser.failure;
@@ -94,7 +94,7 @@ export function installStudioModelScope(app: FastifyInstance, config: ModelScope
   function status(login: string): ModelScopeStatus {
     if (!config) return { status: 'unavailable' };
     const browser = liveBrowser(login);
-    if (browser?.attempt) return { status: 'authorizing' };
+    if (browser?.attempt?.opened) return { status: 'authorizing' };
     if (browser?.grant) return { status: 'connected', account: browser.grant.account, expiresAt: browser.grant.expiresAt };
     return browser?.failure ? { status: 'failed', reason: browser.failure.reason } : { status: 'disconnected' };
   }
@@ -111,6 +111,22 @@ export function installStudioModelScope(app: FastifyInstance, config: ModelScope
     return url.href;
   }
 
+  function attemptFor(login: string, opened: boolean) {
+    const existing = liveBrowser(login);
+    if (!existing && browsers.size >= 2048) throw new AppError(503, '魔搭授权暂时繁忙，请稍后重试。');
+    const browser = existing ?? {};
+    if (!opened && browser.attempt && (browser.attempt.opened || browser.attempt.expiresAt - Date.now() > 10_000)) {
+      return browser.attempt;
+    }
+    clearAttempt(browser);
+    if (opened) delete browser.failure;
+    const attempt = { browser, expiresAt: Date.now() + lifetime, challenge: secret(), opened };
+    browser.attempt = attempt;
+    browsers.set(login, browser);
+    challenges.set(attempt.challenge, attempt);
+    return attempt;
+  }
+
   const sweep = setInterval(() => {
     const now = Date.now();
     for (const login of browsers.keys()) liveBrowser(login, now);
@@ -121,19 +137,26 @@ export function installStudioModelScope(app: FastifyInstance, config: ModelScope
     noCache(reply);
     return status(identity(request));
   });
+  if (embedded) app.post(route + '/prepare', (request, reply) => {
+    noCache(reply);
+    const login = identity(request);
+    if (liveBrowser(login)?.grant) return null;
+    const { challenge, expiresAt } = attemptFor(login, false);
+    return { authorization: authorization(challenge), state: challenge, expiresAt } satisfies ModelScopeAuthorization;
+  });
   app.post(route + '/start', (request, reply) => {
     noCache(reply);
     const login = identity(request);
-    const existing = liveBrowser(login);
-    if (!existing && browsers.size >= 2048) throw new AppError(503, '魔搭授权暂时繁忙，请稍后重试。');
-    const browser = existing ?? {};
-    clearAttempt(browser);
-    delete browser.failure;
-    const challenge = secret();
-    const attempt = { browser, expiresAt: Date.now() + lifetime, challenge };
-    browser.attempt = attempt;
-    browsers.set(login, browser);
-    challenges.set(challenge, attempt);
+    if (embedded && request.body !== undefined) {
+      const { state } = z.object({ state: challengeSchema }).parse(request.body);
+      const attempt = liveBrowser(login)?.attempt;
+      if (attempt?.challenge === state) {
+        attempt.opened = true;
+        delete attempt.browser.failure;
+      }
+      return status(login);
+    }
+    const { challenge } = attemptFor(login, true);
     return embedded ? { authorization: authorization(challenge) } : { path: route + '/authorize?launch=' + challenge };
   });
   app.delete(route, (request, reply) => {
@@ -167,6 +190,7 @@ export function installStudioModelScope(app: FastifyInstance, config: ModelScope
   async function finish(attempt: Attempt, { state, code, error }: z.infer<typeof callbackSchema>) {
     challenges.delete(state);
     const { browser } = attempt;
+    attempt.opened = true;
     function failed(reason: Failure) {
       if (browser.attempt === attempt) {
         clearAttempt(browser);

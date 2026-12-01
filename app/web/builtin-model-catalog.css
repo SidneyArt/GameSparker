@@ -36,8 +36,19 @@
 .builtin-quick-form > label, .builtin-quick-feedback { grid-column: 1 / -1; }
 .builtin-quick-form > button { white-space: nowrap; }
 .builtin-modelscope-form { align-items: center; }
-.builtin-modelscope-form > small { min-width: 0; overflow-wrap: anywhere; }
-.builtin-modelscope-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.builtin-modelscope-copy { min-width: 0; display: grid; gap: 4px; overflow-wrap: anywhere; }
+.builtin-modelscope-copy [role='status'] { color: var(--text); }
+.builtin-modelscope-login { justify-content: center; gap: 6px; white-space: nowrap; min-height: max(32px, var(--control-height)); padding-inline: 11px; }
+.builtin-modelscope-form .builtin-modelscope-login.primary:not(:disabled) {
+  color: var(--setup-primary-text, var(--base)); background: var(--setup-primary, var(--blue)); font-weight: 600;
+}
+.builtin-modelscope-form .builtin-modelscope-login.primary:hover:not(:disabled) {
+  background: var(--setup-primary-hover, color-mix(in srgb, var(--blue) 85%, var(--text)));
+}
+@media (max-width: 520px) {
+  .builtin-modelscope-form { grid-template-columns: minmax(0, 1fr); }
+  .builtin-modelscope-form > :is(button, .button) { justify-self: start; }
+}
 .builtin-quick-row > small { max-width: 45%; color: var(--muted); }
 .builtin-catalog .builtin-icon { display: grid; place-items: center; flex: none; width: 28px; min-height: 28px; padding: 4px; background: transparent; color: var(--muted); }
 .builtin-catalog .builtin-icon:hover:enabled { background: var(--raised); color: var(--text); }

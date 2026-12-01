@@ -53,7 +53,9 @@ docker run --rm -p 127.0.0.1:7860:7860 -v gamesparker-studio-data:/var/lib/games
 
 在 Docker 创空间的「调整部署设置 → OAuth 设置」启用 OAuth，勾选 `openid`、`profile` 和 `api-inference` 后重新部署。平台会注入 `OAUTH_CLIENT_ID`、`OAUTH_CLIENT_SECRET`、`OAUTH_SCOPES` 和 `STUDIO_HOST`。自托管部署可以使用独立的魔搭互联应用，设置前三个变量和 `GAMESPARKER_STUDIO_ORIGIN`，并注册该 HTTPS 来源下的 `/auth/callback`。
 
-网页版新手引导和主机设置的「快捷接入」第一项是魔搭。用户在新标签页授权后，可在 Agent 模型菜单中选择魔搭 API-Inference 的语言模型。调用使用当前用户的账号额度。授权保存在网页服务内存中，服务重启或授权过期后需要重新登录。[创空间 OAuth 设置](https://modelscope.cn/docs/studios/oauth) · [API-Inference 使用说明](https://modelscope.cn/docs/model-service/API-Inference/intro)
+网页版初始配置时，在「模型供应商 → 快捷接入」点「使用魔搭账号登录」。在新标签页点「确认授权」，返回 Game Sparker 后即可在 Agent 的模型菜单中选择魔搭 API-Inference 模型，用于对话、创建或修改工程资源。首次调用前，请确认魔搭账号已绑定通过实名认证的阿里云账号。
+
+调用使用当前用户的账号额度。授权保存在网页服务内存中，服务重启或授权过期后需要重新登录。[检查账号绑定](https://www.modelscope.cn/my/settings/account) · [API-Inference 使用限制](https://modelscope.cn/docs/model-service/API-Inference/limits) · [创空间 OAuth 设置](https://modelscope.cn/docs/studios/oauth)
 
 ### Blender 建模
 

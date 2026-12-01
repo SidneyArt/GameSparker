@@ -25,12 +25,22 @@ test('ModelScope gateway callback completes only in the initiating workspace coo
   const browser = async () => String((await app.inject({ url: '/api/bootstrap', headers })).headers['set-cookie']).split(';')[0];
   const owner = await browser();
   const other = await browser();
-  const start = await app.inject({ method: 'POST', url: route + '/start', headers: { ...headers, cookie: owner } });
-  const url = new URL(start.json().authorization);
+  const prepare = () => app.inject({ method: 'POST', url: route + '/prepare', headers: { ...headers, cookie: owner } });
+  const prepared = (await prepare()).json();
+  assert.deepEqual((await prepare()).json(), prepared);
+  const checkStatus = () => app.inject({ url: route, headers: { ...headers, cookie: owner } });
+  assert.deepEqual((await checkStatus()).json(), { status: 'disconnected' });
+  const url = new URL(prepared.authorization);
   assert.equal(url.origin, 'https://www.modelscope.cn');
   assert.equal(url.searchParams.get('redirect_uri'), origin + '/auth/callback');
   assert.equal(url.searchParams.get('scope'), 'openid profile api-inference');
   const input = { state: url.searchParams.get('state'), code: 'fixture-code' };
+  assert.equal(prepared.state, input.state);
+  const open = (cookie: string) => app.inject({ method: 'POST', url: route + '/start', headers: { ...headers, cookie }, payload: { state: prepared.state } });
+  assert.deepEqual((await open(other)).json(), { status: 'disconnected' });
+  assert.deepEqual((await checkStatus()).json(), { status: 'disconnected' });
+  assert.deepEqual((await open(owner)).json(), { status: 'authorizing' });
+  assert.deepEqual((await prepare()).json(), prepared);
   const callback = await app.inject({ url: '/auth/callback?' + new URLSearchParams({ state: input.state!, code: input.code }),
     headers: { host, 'sec-fetch-site': 'cross-site', 'sec-fetch-dest': 'iframe' } });
   assert.equal(callback.statusCode, 200);
@@ -49,6 +59,8 @@ test('ModelScope gateway callback completes only in the initiating workspace coo
   assert.equal(exchanges, 0);
   assert.deepEqual((await complete(owner)).json(), { connected: true });
   assert.deepEqual((await complete(owner)).json(), { connected: false });
+  assert.equal((await open(owner)).json().status, 'connected');
+  assert.equal((await prepare()).json(), null);
   assert.equal(exchanges, 1);
 });
 

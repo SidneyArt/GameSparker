@@ -58,7 +58,8 @@ export function BuiltinModelCatalog({ catalog, endpoint, onSaved, onChanged }: C
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [conflict, setConflict] = useState(false);
-  const [quick, setQuick] = useState<QuickProviderId | 'modelscope'>();
+  const [quick, setQuick] = useState<QuickProviderId | 'modelscope' | undefined>(() => catalog.modelScope && !catalog.providers.length &&
+    catalog.modelScope.status !== 'unavailable' && catalog.modelScope.status !== 'connected' ? 'modelscope' : undefined);
   const quickHeading = useId();
   const keyForm = useId();
   const keyInput = keyForm + '-key';

@@ -154,6 +154,10 @@
 2. 打开 Game Sparker，在首次引导中选择 Agent 供应商，也可以稍后在设置里配置。[Agent 教程](./app/web/tutorials/first-agent.zh-CN.md)
 3. 在「模板工程」中选择「像素农场」，为新工程选一个目录。从资产库打开 `index.html` 开始试玩。[创建工程教程](./app/web/tutorials/first-project.zh-CN.md)
 
+### 网页版初始配置
+
+在新手引导的「模型供应商 → 快捷接入」点「使用魔搭账号登录」，在新标签页点「确认授权」。返回后即可在 Agent 中选择魔搭 API-Inference 模型，用于对话、创建和修改工程资源。首次调用需要为魔搭账号绑定已实名认证的阿里云账号。[网页工作区](https://modelscope.cn/studios/Sidney000/GameSpaker) · [API-Inference 使用限制](https://modelscope.cn/docs/model-service/API-Inference/limits)
+
 ### Linux 与 SSH 工作区
 
 用持有工程文件的 Linux 账号在仓库根目录运行部署脚本。脚本使用 Node.js 24，可通过 Docker Compose 准备 PostgreSQL 17，并注册 systemd 用户服务。
