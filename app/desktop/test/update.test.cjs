@@ -42,7 +42,7 @@ const fixtureRelease = (overrides = {}) => Response.json({
   tag_name: 'v' + version, prerelease: false, draft: false, assets, ...overrides,
 });
 
-async function fixture(t, { response, ...overrides } = {}) {
+async function fixture(t, { response, fetchRelease, ...overrides } = {}) {
   const downloadDirectory = await mkdtemp(path.join(tmpdir(), 'gamesparker-update-test-'));
   const states = [];
   const installs = [];
@@ -52,13 +52,13 @@ async function fixture(t, { response, ...overrides } = {}) {
     install: async file => { installs.push(await readFile(file)); },
     publish: state => states.push(state),
     ...overrides,
-    request: (endpoint, accept, signal) => {
+    ...(fetchRelease ? { fetchRelease } : { request: (endpoint, accept, signal) => {
       requests.push([endpoint, accept]);
       assert.equal(signal.aborted, false);
       const result = response?.(endpoint) ?? (endpoint === latest ? fixtureRelease()
         : endpoint === manifestAsset ? fixtureManifest() : new Response(installer));
       return result.body;
-    },
+    } }),
   });
   t.after(async () => {
     updates.close();
@@ -236,30 +236,15 @@ test('refuses incorrect installer size or hash and cleans partial files before r
 });
 
 test('fetches public GitHub releases directly over HTTPS without requiring gh CLI', async t => {
-  const originalFetch = globalThis.fetch;
   const seen = [];
-  globalThis.fetch = async (url, init) => {
+  const fetchRelease = async (url, init) => {
     seen.push([String(url), init?.headers?.Accept]);
     if (String(url).endsWith('/releases/latest')) return fixtureRelease();
     if (String(url).endsWith('/releases/assets/12')) return fixtureManifest();
     if (String(url).endsWith('/releases/assets/23')) return new Response(installer);
     return new Response(null, { status: 404 });
   };
-  const downloadDirectory = await mkdtemp(path.join(tmpdir(), 'gamesparker-https-update-'));
-  const installs = [];
-  const updates = createUpdates({
-    currentVersion: '1.2.9',
-    repository,
-    publicKey: pinnedKey,
-    downloadDirectory,
-    install: async file => { installs.push(await readFile(file)); },
-    publish: () => {},
-  });
-  t.after(async () => {
-    globalThis.fetch = originalFetch;
-    updates.close();
-    await rm(downloadDirectory, { recursive: true, force: true });
-  });
+  const { updates, installs } = await fixture(t, { fetchRelease });
   assert.deepEqual(await updates.check(), { phase: 'available', version });
   await updates.install();
   assert.deepEqual(seen, [
@@ -268,4 +253,63 @@ test('fetches public GitHub releases directly over HTTPS without requiring gh CL
     ['https://api.github.com/' + installerAsset, 'application/octet-stream'],
   ]);
   assert.deepEqual(installs, [installer]);
+});
+
+const publicReleases = 'https://github.com/' + repository + '/releases';
+const publicManifest = publicReleases + '/latest/download/windows-x64.json';
+const publicInstaller = publicReleases + '/download/v' + version + '/GameSparker-Setup-' + version + '.exe';
+
+test('a rate-limited API falls back to checking and downloading verified public release assets', async t => {
+  const urls = [];
+  const fetchRelease = async (url, init) => {
+    urls.push(url);
+    assert.equal(init.credentials, 'omit');
+    if (url === publicManifest) return fixtureManifest();
+    if (url === publicInstaller) return new Response(installer);
+    return new Response(null, { status: 403, headers: { 'x-ratelimit-remaining': '0' } });
+  };
+  const { updates, installs } = await fixture(t, { fetchRelease });
+  assert.deepEqual(await updates.check(), { phase: 'available', version });
+  await updates.install();
+  assert.deepEqual(installs, [installer]);
+  const installed = await fixture(t, { fetchRelease, currentVersion: version });
+  assert.deepEqual(await installed.updates.check({ background: true }), { phase: 'idle', checked: true });
+  assert.deepEqual(urls, ['https://api.github.com/' + latest, publicManifest, publicInstaller, 'https://api.github.com/' + latest, publicManifest]);
+});
+
+test('a failed API connection uses the signed fallback and rejects an untrusted manifest', async t => {
+  const { privateKey: otherKey } = generateKeyPairSync('ed25519');
+  const urls = [];
+  const { updates, installs } = await fixture(t, {
+    fetchRelease: async url => {
+      urls.push(url);
+      if (url === publicManifest) return Response.json(envelope(release, otherKey));
+      throw new TypeError('Private network details');
+    },
+  });
+  assert.deepEqual(await updates.check(), { phase: 'error', error: '检查更新失败，请稍后重试。' });
+  await updates.install();
+  assert.deepEqual(installs, []);
+  assert.deepEqual(urls, ['https://api.github.com/' + latest, publicManifest]);
+});
+
+test('startup leaves an unavailable check in settings and a manual retry can still find updates', async t => {
+  let offline = true;
+  const { updates, states } = await fixture(t, {
+    fetchRelease: async url => {
+      if (offline) throw new TypeError('Private network details');
+      return url.endsWith('/latest') ? fixtureRelease() : fixtureManifest();
+    },
+  });
+  const expectedMessage = /暂时无法读取 GitHub 发布信息/;
+  const startup = await updates.check({ background: true });
+  assert.equal(startup.phase, 'idle');
+  assert.match(startup.error, expectedMessage);
+  assert.equal(startup.checked, undefined);
+  assert.deepEqual(states, [{ phase: 'checking' }, startup]);
+  const manual = await updates.check();
+  assert.equal(manual.phase, 'error');
+  assert.match(manual.error, expectedMessage);
+  offline = false;
+  assert.deepEqual(await updates.check(), { phase: 'available', version });
 });

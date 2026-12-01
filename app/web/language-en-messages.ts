@@ -15,6 +15,7 @@ export const englishMessages: Readonly<Record<string, string>> = {
   '找不到该标签。': 'This tag could not be found.',
   '无法删除未分组。': 'The Ungrouped section cannot be deleted.',
   '检查更新失败，请稍后重试。': 'Could not check for updates. Try again later.',
+  '暂时无法读取 GitHub 发布信息。可以重试，或在浏览器中查看版本。': 'Could not reach GitHub Releases. Try again or open the releases page in your browser.',
   '找不到 GitHub CLI。请安装 GitHub CLI，或在浏览器中下载更新。': 'GitHub CLI was not found. Install GitHub CLI or download updates in your browser.',
   'GitHub CLI 未登录或登录已失效。请运行 gh auth login。': 'Your GitHub CLI session is missing or expired. Run gh auth login.',
   '当前 GitHub CLI 账号无法读取 Game Sparker 的发布信息。请检查 GitHub 访问权限。': 'The current GitHub CLI account cannot read the Game Sparker releases. Check your GitHub access.',

@@ -273,12 +273,14 @@ async function openWorkspace(workspace, startingService) {
     repository: 'SidneyArt/GameSparker',
     publicKey: app.isPackaged && process.platform === 'win32' && process.arch === 'x64'
       ? readFileSync(path.join(__dirname, 'update-public-key.pem'), 'utf8') : undefined,
+    fetchRelease: (url, options) => electron.net.fetch(url, options),
     downloadDirectory: path.join(userData, 'updates'),
     install: installer => installUpdate(window, installer),
     openExternal: url => shell.openExternal(url),
   });
-  void updates.check();
-  const updateTimer = setInterval(() => void updates.check(), 15 * 60_000);
+  const checkInBackground = () => void updates.check({ background: true });
+  checkInBackground();
+  const updateTimer = setInterval(checkInBackground, 15 * 60_000);
   updateTimer.unref();
   window.once('closed', () => clearInterval(updateTimer));
   let captionDrag;

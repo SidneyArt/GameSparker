@@ -106,7 +106,7 @@ function updateStatusText(state?: DesktopUpdateState) {
     case 'disabled': return uiText('此客户端不支持应用内更新。');
     case 'blocked':
     case 'error': return uiText(state.error || '检查更新失败，请稍后重试。');
-    default: return uiText(state?.checked ? '当前已是最新版本。' : '尚未确认最新版本。');
+    default: return uiText(state?.error ?? (state?.checked ? '当前已是最新版本。' : '尚未确认最新版本。'));
   }
 }
 

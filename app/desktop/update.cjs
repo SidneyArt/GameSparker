@@ -19,6 +19,7 @@ const versionPattern = '(0|[1-9]\\d{0,8})\\.(0|[1-9]\\d{0,8})\\.(0|[1-9]\\d{0,8}
 const versionRegex = new RegExp('^' + versionPattern + '$');
 const zh = {
   check: '检查更新失败，请稍后重试。',
+  unavailable: '暂时无法读取 GitHub 发布信息。可以重试，或在浏览器中查看版本。',
   missingCli: '找不到 GitHub CLI。请安装 GitHub CLI，或在浏览器中下载更新。',
   login: 'GitHub CLI 未登录或登录已失效。请运行 gh auth login。',
   access: '当前 GitHub CLI 账号无法读取 Game Sparker 的发布信息。请检查 GitHub 访问权限。',
@@ -51,34 +52,37 @@ function configuration(repository, publicKey, currentVersion) {
       typeof currentVersion !== 'string' || !versionRegex.test(currentVersion)) return;
   try {
     const key = createPublicKey(publicKey);
+    const releaseBase = 'https://github.com/' + repository + '/releases';
     if (key.asymmetricKeyType === 'ed25519') return {
-      releasePath: 'repos/' + repository + '/releases',
-      releasePage: 'https://github.com/' + repository + '/releases/latest',
-      key,
+      releasePath: 'repos/' + repository + '/releases', releaseBase, releasePage: releaseBase + '/latest', key,
     };
   } catch { /* Only a configured release signing key enables the updater. */ }
 }
 
-async function* githubResponse(endpoint, accept, signal) {
+function releaseUnavailable(cause) {
+  return Object.assign(new Error('GitHub release request failed', { cause }), { code: 'GH_RELEASE_UNAVAILABLE' });
+}
+
+async function* githubResponse(fetchRelease, endpoint, accept, signal) {
   signal.throwIfAborted();
-  const response = await fetch(githubApiBase + endpoint, {
-    method: 'GET',
-    headers: {
-      Accept: accept,
-      'User-Agent': 'GameSparker',
-      'X-GitHub-Api-Version': '2022-11-28',
-    },
-    redirect: 'follow',
-    signal,
-  });
-  if (response.ok && response.body) {
-    for await (const chunk of response.body) yield Buffer.from(chunk);
-    return;
+  const publicAsset = endpoint.startsWith('https://github.com/');
+  const headers = { Accept: accept, 'User-Agent': 'GameSparker' };
+  if (!publicAsset) headers['X-GitHub-Api-Version'] = '2022-11-28';
+  let response;
+  try {
+    response = await fetchRelease(publicAsset ? endpoint : githubApiBase + endpoint, {
+      method: 'GET', headers, credentials: 'omit', cache: 'no-store', redirect: 'follow', signal,
+    });
+    if (response.ok && response.body) {
+      for await (const chunk of response.body) yield Buffer.from(chunk);
+      return;
+    }
+  } catch (cause) {
+    signal.throwIfAborted();
+    throw releaseUnavailable(cause);
   }
   await response.body?.cancel?.().catch(() => {});
-  if (response.status !== 401 && response.status !== 404) {
-    throw Object.assign(new Error('GitHub release request failed'), { code: 'GH_REQUEST_FAILED' });
-  }
+  if (publicAsset || response.status !== 401 && response.status !== 404) throw releaseUnavailable();
   // Fall back to GitHub CLI only when the repository is private and requires local credentials.
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !inheritedCredentials.has(key.toUpperCase())));
   env.GH_PROMPT_DISABLED = '1';
@@ -100,7 +104,7 @@ async function* githubResponse(endpoint, accept, signal) {
       if (error?.code !== 'ENOENT') throw error;
     }
   }
-  throw Object.assign(new Error('GitHub release request failed'), { code: 'GH_REQUEST_FAILED' });
+  throw Object.assign(new Error('GitHub CLI executable not found'), { code: 'GH_CLI_MISSING' });
 }
 
 async function* githubCommand(executable, args, options) {
@@ -195,7 +199,34 @@ function blockedReason(error) {
   }
 }
 
-function createUpdates({ currentVersion, repository, publicKey, downloadDirectory, install, openExternal, publish, request = githubResponse }) {
+async function latestRelease(config, currentVersion, request, signal) {
+  // Reserve part of the check for the public download route when the REST API stalls.
+  const apiSignal = AbortSignal.any([signal, AbortSignal.timeout(8_000)]);
+  try {
+    const latest = await readJson(request(config.releasePath + '/latest', jsonAccept, apiSignal), releaseLimit);
+    const version = typeof latest?.tag_name === 'string' && latest.tag_name.startsWith('v') && latest.tag_name.slice(1);
+    if (!version || !versionRegex.test(version) || latest.draft !== false || latest.prerelease !== false ||
+        !Array.isArray(latest.assets)) throw new Error('Invalid GitHub release');
+    const notes = releaseNotes(latest.body, version);
+    if (!newerVersion(version, currentVersion)) return { version, notes };
+    const manifest = releaseAsset(latest.assets, manifestName);
+    const body = request(config.releasePath + '/assets/' + manifest.id, assetAccept, apiSignal);
+    const candidate = await signedRelease(body, config.key);
+    const installer = releaseAsset(latest.assets, 'GameSparker-Setup-' + version + '.exe');
+    if (candidate.version !== version || installer.size !== candidate.size) throw new Error('Signed update does not match its release');
+    return { ...candidate, notes, installerPath: config.releasePath + '/assets/' + installer.id };
+  } catch (cause) {
+    signal.throwIfAborted();
+    if (!apiSignal.aborted && cause?.code !== 'GH_RELEASE_UNAVAILABLE') throw cause;
+  }
+  const body = request(config.releasePage + '/download/' + manifestName, assetAccept, signal);
+  const candidate = await signedRelease(body, config.key);
+  return { ...candidate, installerPath: config.releaseBase + '/download/v' + candidate.version + '/GameSparker-Setup-' + candidate.version + '.exe' };
+}
+
+function createUpdates({ currentVersion, repository, publicKey, downloadDirectory, install, openExternal, publish,
+  fetchRelease = globalThis.fetch, request = (endpoint, accept, signal) => githubResponse(fetchRelease, endpoint, accept, signal),
+}) {
   const config = configuration(repository, publicKey, currentVersion);
   let snapshot = { phase: config ? 'idle' : 'disabled' };
   let release;
@@ -207,32 +238,26 @@ function createUpdates({ currentVersion, repository, publicKey, downloadDirector
     publish(snapshot);
   }
 
-  async function check() {
+  async function check({ background = false } = {}) {
     if (!config || closed || controller || snapshot.phase === 'installing') return snapshot;
     controller = new AbortController();
     release = undefined;
     update({ phase: 'checking' });
     try {
       const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(20_000)]);
-      const latest = await readJson(request(config.releasePath + '/latest', jsonAccept, signal), releaseLimit);
-      const version = typeof latest?.tag_name === 'string' && latest.tag_name.startsWith('v') && latest.tag_name.slice(1);
-      if (!version || !versionRegex.test(version) || latest.draft !== false || latest.prerelease !== false ||
-          !Array.isArray(latest.assets)) throw new Error('Invalid GitHub release');
-      const notes = releaseNotes(latest.body, version);
+      const candidate = await latestRelease(config, currentVersion, request, signal);
+      signal.throwIfAborted();
+      const { version, notes } = candidate;
       if (!newerVersion(version, currentVersion)) {
         update({ phase: 'idle', checked: true, ...(version === currentVersion && notes && { version, notes }) });
         return snapshot;
       }
-      const manifest = releaseAsset(latest.assets, manifestName);
-      const body = request(config.releasePath + '/assets/' + manifest.id, assetAccept, signal);
-      const candidate = await signedRelease(body, config.key);
-      const installer = releaseAsset(latest.assets, 'GameSparker-Setup-' + version + '.exe');
-      if (candidate.version !== version || installer.size !== candidate.size) throw new Error('Signed update does not match its release');
-      release = { ...candidate, installerId: installer.id, notes };
+      release = candidate;
       update({ phase: 'available', version });
     } catch (error) {
       const reason = blockedReason(error);
-      update(reason ? { phase: 'blocked', error: reason } : { phase: 'error', error: zh.check });
+      const unavailable = error?.code === 'GH_RELEASE_UNAVAILABLE' || error?.name === 'TimeoutError';
+      update({ phase: reason ? 'blocked' : background ? 'idle' : 'error', error: reason ?? (unavailable ? zh.unavailable : zh.check) });
     } finally {
       controller = undefined;
     }
@@ -241,7 +266,7 @@ function createUpdates({ currentVersion, repository, publicKey, downloadDirector
 
   async function downloadAndInstall() {
     if (!config || !release || closed || controller || snapshot.phase === 'installing') return;
-    const { version, sha256, size, installerId } = release;
+    const { version, sha256, size, installerPath } = release;
     const partial = path.join(downloadDirectory, 'GameSparker-update.download');
     const target = path.join(downloadDirectory, 'GameSparker-update.exe');
     controller = new AbortController();
@@ -251,7 +276,7 @@ function createUpdates({ currentVersion, repository, publicKey, downloadDirector
       await mkdir(downloadDirectory, { recursive: true });
       await rm(partial, { force: true });
       const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(30 * 60_000)]);
-      const body = request(config.releasePath + '/assets/' + installerId, assetAccept, signal);
+      const body = request(installerPath, assetAccept, signal);
       const hash = createHash('sha256');
       let downloaded = 0;
       let progress = 0;
