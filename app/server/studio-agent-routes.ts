@@ -148,13 +148,14 @@ export function installStudioAgents(app: FastifyInstance, db: Pool, files: FileO
     return createConversation(db, projectId, login, input.runner, undefined, undefined,
       input.builtinModel, input.builtinLevel, undefined, undefined, 'default', input.planMode);
   });
-  app.patch(conversationPath, { bodyLimit: 64 * 1024 }, async request => {
+  // ModelScope's gateway rejects PATCH before it reaches the Studio.
+  app.route({ method: ['PATCH', 'POST'], url: conversationPath, bodyLimit: 64 * 1024, handler: async request => {
     const { projectId, login } = await scope(request);
     const patch = selection.partial().extend({ draft: z.string().max(8000).optional(), archived: z.boolean().optional(),
       title: text(conversationTitleLimit).refine(value => !/[\u0000-\u001f\u007f]/.test(value)).optional() }).parse(request.body);
     return updateConversation(db, projectId, login, param(request, 'conversationId'), { ...patch,
       builtinModel: patch.builtinModel, builtinLevel: patch.builtinLevel });
-  });
+  } });
   app.post(conversationPath + '/fork', async (request, reply) => {
     const { projectId, login } = await scope(request);
     const { id, runId } = z.strictObject({ id: uuid, runId: uuid }).parse(request.body);

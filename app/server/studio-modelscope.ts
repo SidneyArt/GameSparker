@@ -6,7 +6,7 @@ import type { ModelScopeStatus } from '../shared/modelscope.ts';
 import { AppError } from './config.ts';
 
 const issuer = 'https://www.modelscope.cn';
-const inferenceUrl = 'https://api-inference.modelscope.cn/v1';
+export const modelScopeInferenceUrl = 'https://api-inference.modelscope.cn/v1';
 const scopes = ['openid', 'profile', 'api-inference'];
 const route = '/api/studio/modelscope';
 const callback = '/auth/callback';
@@ -100,7 +100,7 @@ export function installStudioModelScope(app: FastifyInstance, config: ModelScope
   }
   function provider(login: string): BuiltinProviderInput | undefined {
     const grant = liveBrowser(login)?.grant;
-    if (grant) return { id: 'modelscope', name: 'ModelScope', url: inferenceUrl, key: grant.key, enabled: true, models };
+    if (grant) return { id: 'modelscope', name: 'ModelScope', url: modelScopeInferenceUrl, key: grant.key, enabled: true, models };
   }
   if (!config || !redirectUri) return { status, provider };
   const embedded = new URL(config.origin).hostname.endsWith('.ms.show');

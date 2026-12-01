@@ -3,7 +3,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from
 import type { AgentSessionActivity, AgentSubagent, AgentSubagentHistory, Conversation } from '../shared/contracts.ts';
 import { conversationTitleLimit } from '../shared/contracts.ts';
 import type { AgentSelection, ComposerReference } from './agent-panel.tsx';
-import { api, describeError, json, operationId } from './api.ts';
+import { api, describeError, json, operationId, updateAgentConversation } from './api.ts';
 import { useTabStripDrag } from './tab-strip-drag.ts';
 import { Icon } from './workspace-chrome.tsx';
 import { ContextMenu, type AssetMenuItem } from './asset-context-menu.tsx';
@@ -353,7 +353,7 @@ export function AgentSessionTabs({ sessions, visible, writable, onNew, onClose, 
   {feedback && <p className={'agent-session-feedback' + (feedback.error ? ' error' : '')}
     role={feedback.error ? 'alert' : 'status'}>{uiText(feedback.message)}</p>}
   {rename && <RenameAgentDialog conversation={rename} close={() => setRename(undefined)} save={async title => {
-    sessions.remember(await api<Conversation>(`${sessions.path}/${rename.id}`, json('PATCH', { title })));
+    sessions.remember(await updateAgentConversation(`${sessions.path}/${rename.id}`, { title }));
   }} />}</>;
 }
 
@@ -424,7 +424,7 @@ export function AgentHistory({ sessions, writable }: { sessions: Sessions; writa
           const button = event.currentTarget;
           setArchiving(item.id); setError('');
           try {
-            const updated = await api<Conversation>(sessions.path + '/' + item.id, json('PATCH', { archived: !item.archived }));
+            const updated = await updateAgentConversation(sessions.path + '/' + item.id, { archived: !item.archived });
             if (document.activeElement === button) archiveSummary.current?.focus({ preventScroll: true });
             sessions.remember(updated);
           } catch (cause) { setError(describeError(cause)); }

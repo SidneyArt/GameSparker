@@ -1,5 +1,6 @@
 import { desktop } from './desktop.ts';
 import { uiText } from './language.ts';
+import type { Conversation } from '../shared/contracts.ts';
 
 const unreadableResponse = '项目服务返回了无法读取的响应。';
 
@@ -66,6 +67,10 @@ export function revalidatingApi<T>(path: string) {
 
 export function json(method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', data: unknown): RequestInit {
   return { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) };
+}
+
+export function updateAgentConversation(path: string, changes: Partial<Conversation>) {
+  return api<Conversation>(path, json(!desktop && location.hostname.endsWith('.ms.show') ? 'POST' : 'PATCH', changes));
 }
 
 export function operationId() {

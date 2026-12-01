@@ -9,7 +9,7 @@ import { activityFromRuns } from '../shared/agent-activity.ts';
 import { imageMimes } from '../shared/media.ts';
 import { AttachmentImageDialog, AttachmentChip, encodeAttachment, isAttachmentImage, SentAttachment } from './agent-attachment.tsx';
 import type { AttachmentImage, DraftAttachment } from './agent-attachment.tsx';
-import { api, describeError, json, operationId } from './api.ts';
+import { api, describeError, json, operationId, updateAgentConversation } from './api.ts';
 import { assetDropReferences, hasAssetDrag } from './asset-drop.ts';
 import { AgentCopy } from './agent-copy.tsx';
 import { AgentMessageRail } from './agent-message-rail.tsx';
@@ -1009,7 +1009,7 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
     const path = `${endpoint}/conversations/${current.id}`;
     const next = draftWrites.current.catch(() => {}).then(async () => {
       if (text === savedDraft.current) return;
-      const updated = await api<Conversation>(path, json('PATCH', { draft: text }));
+      const updated = await updateAgentConversation(path, { draft: text });
       savedDraft.current = updated.draft;
       remember(updated);
     });
@@ -1054,7 +1054,7 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
     if (!conversation) { applyAgent(agent); return; }
     setBusy(true); setError('');
     try {
-      const updated = await api<Conversation>(`${endpoint}/conversations/${conversation.id}`, json('PATCH', agent));
+      const updated = await updateAgentConversation(`${endpoint}/conversations/${conversation.id}`, agent);
       remember(updated);
       applyAgent(updated);
     } catch (cause) { setError(describeError(cause)); }
@@ -1072,7 +1072,7 @@ export function AgentPanel({ project, hostname, defaultRunner, capabilitiesRevis
     if (external?.available && externalEffort !== acpEffort) changes.acpEffort = externalEffort;
     if (isBuiltinRunner(runner) && selectedBuiltin?.available && builtinEffort !== builtinLevel) changes.builtinLevel = builtinEffort;
     if (!Object.keys(changes).length) return current;
-    const updated = await api<Conversation>(`${endpoint}/conversations/${current.id}`, json('PATCH', changes));
+    const updated = await updateAgentConversation(`${endpoint}/conversations/${current.id}`, changes);
     remember(updated);
     applyAgent(updated);
     return updated;

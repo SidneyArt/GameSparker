@@ -12,6 +12,7 @@ import type { TurnSink, workspaceTools } from './agent-tools.ts';
 import { bufferTurnText } from './agent-turn-text.ts';
 import type { AgentStage } from './agent-stage.ts';
 import type { ModelConfig } from './config.ts';
+import { modelScopeInferenceUrl } from './studio-modelscope.ts';
 import type { ChargeModel } from './trial-budget.ts';
 
 // Original files and comment snapshots belong to each run. Retain conversation text
@@ -191,7 +192,20 @@ export async function runPi(config: ModelConfig, stage: Pick<AgentStage, 'direct
       signal.throwIfAborted();
     }
     const last = session.messages.at(-1);
-    if (last?.role === 'assistant' && last.stopReason === 'error') throw new Error(last.errorMessage ?? '模型未能完成请求。');
+    if (last?.role === 'assistant' && last.stopReason === 'error') {
+      const message = last.errorMessage ?? '模型未能完成请求。';
+      if (providerBaseUrl(config) === modelScopeInferenceUrl) {
+        // Provider error bodies can echo private request data. Surface only the status.
+        const status = message.match(/^([45]\d\d)(?:[ :]|$)/)?.[1];
+        if (status === '401') throw new AppError(502, '魔搭推理未接受登录凭证（HTTP 401）。请重新连接魔搭账号后重试。');
+        if (status === '403') throw new AppError(502, '魔搭拒绝调用推理 API（HTTP 403）。请检查账号的推理权限。');
+        if (status === '429') throw new AppError(429, '魔搭推理触发调用限制（HTTP 429）。请检查账号额度或稍后重试。');
+        if (status) throw new AppError(502, `魔搭推理请求失败（HTTP ${status}）。请检查模型配置或更换模型后重试。`);
+        if (message === 'Stream ended without finish_reason') throw new AppError(502, '魔搭推理流在模型报告完成前中断。请重试。');
+        throw new AppError(502, '魔搭推理连接中断或返回了无法读取的结果。请重试。');
+      }
+      throw new Error(message);
+    }
     const candidate = await stage.candidate();
     if (candidate) sink.text('\n\n' + candidate.checks.join(' · ') + '。可以保存候选图。');
     const updated = await readFile(journal, 'utf8');

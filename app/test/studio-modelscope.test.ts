@@ -88,6 +88,7 @@ test('Studio binds ModelScope OAuth to the initiating workspace and uses it for 
       runs++;
       const body = await request.json();
       assert.equal(body.model, model);
+      if (runs === 5) return Response.json({ error: { message: 'fixture-private-error' } }, { status: 401 });
       const frame = (delta: object, finish_reason: string | null) => 'data: ' + JSON.stringify({
         id: 'fixture-completion', object: 'chat.completion.chunk', created: 1, model, choices: [{ index: 0, delta, finish_reason }],
       }) + '\n\n';
@@ -166,11 +167,18 @@ test('Studio binds ModelScope OAuth to the initiating workspace and uses it for 
   const project = owner.json<{ projects: Project[] }>().projects[0];
   const base = '/api/projects/' + project.id;
   const conversations = base + '/conversations';
-  const conversation = await ownerRequest(conversations, { method: 'POST', payload: { runner: 'pi', builtinModel: choice.id } });
+  const conversation = await ownerRequest(conversations, { method: 'POST', payload: { runner: 'pi' } });
   assert.equal(conversation.statusCode, 200, conversation.payload);
+  const conversationPath = `${conversations}/${conversation.json().id}`;
+  const change = { method: 'POST' as const, payload: { runner: 'pi', builtinModel: choice.id } };
+  assert.equal((await request(conversationPath, change, otherCookie)).statusCode, 404);
+  assert.equal((await ownerRequest(conversationPath, { ...change, headers: { origin: 'https://foreign.example' } })).statusCode, 403);
+  const updated = await ownerRequest(conversationPath, change);
+  assert.equal(updated.statusCode, 200, updated.payload);
+  assert.equal(updated.json().builtinModel, choice.id);
   async function runTurn(prompt: string) {
     const id = randomUUID();
-    const run = await ownerRequest(`${conversations}/${conversation.json().id}/runs`, { method: 'POST',
+    const run = await ownerRequest(`${conversationPath}/runs`, { method: 'POST',
       payload: { id, prompt, references: [] } });
     assert.equal(run.statusCode, 202, run.payload);
     let result: AgentRun | undefined;
@@ -179,20 +187,29 @@ test('Studio binds ModelScope OAuth to the initiating workspace and uses it for 
       if (result.status !== 'queued' && result.status !== 'running') break;
       await delay(100);
     }
-    assert.equal(result?.status, 'succeeded', JSON.stringify(result));
-    assert.equal(result?.answer, '已通过魔搭模型完成。');
+    assert(result && result.status !== 'queued' && result.status !== 'running', JSON.stringify(result));
+    return result;
+  }
+  async function successfulTurn(prompt: string) {
+    const result = await runTurn(prompt);
+    assert.equal(result.status, 'succeeded', JSON.stringify(result));
+    assert.equal(result.answer, '已通过魔搭模型完成。');
   }
   const report = async () => (await ownerRequest(base + '/gallery')).json<Gallery>().assets.find(item => item.latest.filename === 'oauth-smoke.md');
-  await runTurn('创建 oauth-smoke.md。');
+  await successfulTurn('创建 oauth-smoke.md。');
   const created = await report();
   assert(created);
   versionId = created.latest.id;
-  await runTurn('修改 oauth-smoke.md。');
+  await successfulTurn('修改 oauth-smoke.md。');
   assert.equal(runs, 4);
   const asset = await report();
   assert(asset);
   const file = await ownerRequest(`${base}/assets/${asset.id}/versions/${asset.latest.id}/file`);
   assert.equal(file.payload, '# Revised draft\n');
+  const rejected = await runTurn('检查授权。');
+  assert.equal(rejected.status, 'failed');
+  assert.match(rejected.error ?? '', /HTTP 401/);
+  assert(!JSON.stringify(rejected).includes('fixture-private-error'));
   assert.deepEqual((await ownerRequest(auth, { method: 'DELETE' })).json(), { status: 'disconnected' });
   assert.equal((await ownerRequest(capabilities)).json<Capabilities>().builtinModels?.length, 0);
 });
